@@ -132,6 +132,26 @@ export type OnboardingRecord = {
   testReceivedAt?: number
 }
 
+export type SkillTargetStatus = 'missing' | 'current' | 'different' | 'noHome'
+
+export type SkillTarget = {
+  botId: string
+  botName: string
+  /** Where the skill goes, `~`-shortened for display; absent when the bot's home was not found. */
+  targetDir?: string
+  status: SkillTargetStatus
+}
+
+export type SkillSnapshot = {
+  /** False when the skill files could not be found next to the plugin. */
+  sourceFound: boolean
+  /** Plugin folder, `~`-shortened; replaces `<plugin-dir>` in the installed copy. */
+  pluginDir?: string
+  /** Skill source folder, `~`-shortened, for the manual copy instructions. */
+  sourceDir?: string
+  targets: SkillTarget[]
+}
+
 export type PluginStateSnapshot = {
   /** Plugin version from the manifest. */
   version: string
