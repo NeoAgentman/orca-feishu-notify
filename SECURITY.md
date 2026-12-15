@@ -1,0 +1,20 @@
+# Security Policy
+
+## Supported versions
+
+Only the latest release (currently the `0.3.x` beta) receives security fixes.
+
+## Reporting a vulnerability
+
+Please **do not open a public issue** for security problems. Report them privately through GitHub's [private vulnerability reporting](https://github.com/NeoAgentman/orca-feishu-notify/security/advisories/new) for this repository.
+
+Include what you found, how to reproduce it, and what an attacker could do with it. Do not include real App Secrets, tokens or open_ids. You should get a reply within a week.
+
+## How the plugin handles your data
+
+- **Credentials.** The App ID and App Secret are stored only in Orca's encrypted secret storage (`secrets:own`). The panel never shows the App Secret and never sends it to the panel process.
+- **Who can reply.** Card button clicks and messages are accepted only from the owner's `open_id` (the person who created the app by scanning the QR code, or the one entered in manual setup). Anything else is ignored. Button payloads carry only identifiers (`kind`, bot name, item number, question id, option index), never answer text, and every answer is re-checked against the live Needs you item before it is written back to Orca.
+- **No free-form chat.** Messages that do not quote a Needs you card are dropped silently. The bot never runs commands from Feishu.
+- **Logs.** The plugin logs reminder titles and delivery status, but never message bodies, reply text or secrets.
+- **Local storage.** Plugin storage keeps the last 20 deliveries (titles and status), the last 10 replies (including the answer text you sent), 24-hour dedupe keys and a map of Needs you cards (up to 200). It stays on your machine.
+- **Network.** The plugin talks only to the Feishu or Lark Open Platform (`open.feishu.cn` / `open.larksuite.com` and the account endpoints used for QR app creation). There is no telemetry.
