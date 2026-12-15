@@ -1,0 +1,87 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "feishu-notify",
+  "name": "Feishu Notify",
+  "version": "0.2.0",
+  "description": "Send important reminders to yourself on Feishu / Lark (plain cards, in-app urgent, phone urgent) and reply to Orca Needs you items directly from Feishu.",
+  "license": "MIT",
+  "repository": "https://github.com/NeoAgentman/orca-feishu-notify",
+  "author": {
+    "name": "NeoAgentman",
+    "url": "https://github.com/NeoAgentman"
+  },
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "feishu-notify",
+        "title": "Feishu Notify",
+        "icon": "bell",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "settings": [
+      {
+        "key": "outboxDir",
+        "title": "Outbox folder",
+        "description": "Directory scanned for *.json reminder files. Supports ~ for your home directory.",
+        "type": "string",
+        "default": "~/.feishu-notify/outbox",
+        "placeholder": "~/.feishu-notify/outbox"
+      },
+      {
+        "key": "scanIntervalSeconds",
+        "title": "Outbox scan interval (seconds)",
+        "description": "How often the worker scans the outbox folder for new reminder JSON files.",
+        "type": "integer",
+        "default": 5,
+        "minimum": 2,
+        "maximum": 300
+      },
+      {
+        "key": "needsYouEnabled",
+        "title": "Auto-push Needs you items",
+        "description": "Periodically poll an Orca bot for new Needs you items and send a normal Feishu reminder once per item.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "needsYouBotName",
+        "title": "Legacy Orca bot name (migrated to checkboxes)",
+        "description": "Legacy single-bot setting. Automatically migrated to the multi-bot selection list in Settings.",
+        "type": "string",
+        "default": "",
+        "placeholder": "Assistant"
+      },
+      {
+        "key": "needsYouIntervalSeconds",
+        "title": "Needs you poll interval (seconds)",
+        "description": "How often to check for new Needs you items when auto-push is enabled.",
+        "type": "integer",
+        "default": 30,
+        "minimum": 10,
+        "maximum": 600
+      },
+      {
+        "key": "replyEnabled",
+        "title": "Reply to Needs you from Feishu",
+        "description": "Maintain a Feishu WebSocket long connection to receive Needs you card button clicks and quoted text replies (owner only).",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "secrets:own" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" }
+  ]
+}

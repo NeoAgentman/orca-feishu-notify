@@ -1,0 +1,711 @@
+// Orca trusted-worker entry for Feishu Notify v0.2.
+import { randomUUID } from 'node:crypto'
+import type { OrcaWorkerApi } from 'orca/worker'
+import type {
+  DeliveryRecord,
+  DeliverySource,
+  FeishuDomain,
+  ManualConfigInput,
+  OrcaBotSummary,
+  PluginStateSnapshot,
+  QrSessionState,
+  ReminderLevel,
+  ReminderPayload,
+  ReplyRecord,
+  SendTestInput,
+  SendTestOutput
+} from './protocol'
+import { FeishuClient, maskAppId, type FeishuCredentials } from './feishu-client'
+import { FeishuWsClient, type WebSocketLike } from './feishu-ws'
+import { QrAuthManager, type FetchLike } from './qr-auth'
+import { DEFAULT_OUTBOX_DIR, scanOutboxOnce } from './outbox'
+import {
+  buildNeedsYouCard,
+  buildNeedsYouDedupeKey,
+  defaultExecOrca,
+  fetchItemDetail,
+  fetchNeedsYouItems,
+  fetchOrcaBots,
+  type ExecOrcaFn
+} from './needs-you'
+import { NeedsYouReplyHandler } from './reply-handler'
+import {
+  SECRET_KEYS,
+  STORAGE_KEYS,
+  appendHistory,
+  appendReplyHistory,
+  findTrackedCard,
+  isDeduped,
+  markDeduped,
+  normalizeBotList,
+  parseCardMap,
+  parseDedupeMap,
+  parseHistory,
+  parseReplyHistory,
+  parseStoredConfig,
+  resolveSelectedBots,
+  upsertTrackedCard
+} from './store'
+
+export interface WorkerTestOverrides {
+  fetchFn?: FetchLike
+  createWebSocket?: (url: string) => WebSocketLike
+  sleepFn?: (ms: number, signal: AbortSignal) => Promise<void>
+  nowFn?: () => number
+  execOrcaFn?: ExecOrcaFn
+  disableTimers?: boolean
+}
+
+let testOverrides: WorkerTestOverrides = {}
+let activeDeactivate: (() => Promise<void> | void) | null = null
+
+/** Used by unit tests to inject mocked network, WebSocket, clock, and CLI helpers. */
+export function setWorkerTestOverrides(overrides: WorkerTestOverrides): void {
+  testOverrides = overrides
+}
+
+export function resetWorkerTestOverrides(): void {
+  testOverrides = {}
+}
+
+export default function activate(orca: OrcaWorkerApi): void {
+  const fetchFn = testOverrides.fetchFn
+  const createWebSocket = testOverrides.createWebSocket
+  const sleepFn = testOverrides.sleepFn
+  const nowFn = testOverrides.nowFn ?? Date.now
+  const execOrcaFn = testOverrides.execOrcaFn ?? defaultExecOrca
+  const disableTimers = testOverrides.disableTimers ?? false
+
+  const feishu = new FeishuClient({ fetchFn, nowFn })
+
+  let outboxTimer: ReturnType<typeof setInterval> | null = null
+  let needsYouTimer: ReturnType<typeof setInterval> | null = null
+  let outboxScanning = false
+  let needsYouPolling = false
+  let needsYouLastError: string | undefined
+  let availableBots: OrcaBotSummary[] = []
+  let activeWsKey = ''
+  let disposed = false
+
+  async function readCredentials(): Promise<{
+    creds: FeishuCredentials | null
+    appId: string
+    hasAppSecret: boolean
+    domain: FeishuDomain
+    recipientOpenId: string
+  }> {
+    const [rawConfig, appIdRaw, appSecretRaw] = await Promise.all([
+      orca.storage.get(STORAGE_KEYS.config),
+      orca.secrets.get(SECRET_KEYS.appId),
+      orca.secrets.get(SECRET_KEYS.appSecret)
+    ])
+    const stored = parseStoredConfig(rawConfig)
+    const appId = (appIdRaw ?? '').trim()
+    const appSecret = (appSecretRaw ?? '').trim()
+    const hasAppSecret = appSecret.length > 0
+
+    const creds =
+      appId && hasAppSecret && stored.recipientOpenId
+        ? {
+            appId,
+            appSecret,
+            recipientOpenId: stored.recipientOpenId,
+            domain: stored.domain
+          }
+        : null
+
+    return {
+      creds,
+      appId,
+      hasAppSecret,
+      domain: stored.domain,
+      recipientOpenId: stored.recipientOpenId
+    }
+  }
+
+  async function readSettings(): Promise<{
+    outboxDir: string
+    scanIntervalSeconds: number
+    needsYouEnabled: boolean
+    needsYouBotName: string
+    needsYouIntervalSeconds: number
+    replyEnabled: boolean
+  }> {
+    const all = await orca.settings.get()
+    const outboxDir =
+      typeof all.outboxDir === 'string' && all.outboxDir.trim()
+        ? all.outboxDir.trim()
+        : DEFAULT_OUTBOX_DIR
+    const scanIntervalSeconds =
+      typeof all.scanIntervalSeconds === 'number' && all.scanIntervalSeconds >= 2
+        ? Math.floor(all.scanIntervalSeconds)
+        : 5
+    const needsYouEnabled = all.needsYouEnabled === true
+    const needsYouBotName =
+      typeof all.needsYouBotName === 'string' && all.needsYouBotName.trim()
+        ? all.needsYouBotName.trim()
+        : ''
+    const needsYouIntervalSeconds =
+      typeof all.needsYouIntervalSeconds === 'number' && all.needsYouIntervalSeconds >= 10
+        ? Math.floor(all.needsYouIntervalSeconds)
+        : 30
+    const replyEnabled = all.replyEnabled !== false
+
+    return {
+      outboxDir,
+      scanIntervalSeconds,
+      needsYouEnabled,
+      needsYouBotName,
+      needsYouIntervalSeconds,
+      replyEnabled
+    }
+  }
+
+  async function readSelectedBots(): Promise<string[]> {
+    const [storedRaw, settings] = await Promise.all([
+      orca.storage.get(STORAGE_KEYS.selectedBots),
+      readSettings()
+    ])
+    const resolved = resolveSelectedBots(storedRaw, settings.needsYouBotName)
+    // Persist one-time migration from legacy `needsYouBotName` setting into `feishu.selectedBots`
+    if (!Array.isArray(storedRaw)) {
+      await orca.storage.set(STORAGE_KEYS.selectedBots, resolved)
+    }
+    return resolved
+  }
+
+  async function refreshAvailableBots(): Promise<void> {
+    if (disableTimers && !testOverrides.execOrcaFn) return
+    try {
+      availableBots = await fetchOrcaBots(execOrcaFn)
+    } catch (err) {
+      orca.log(`[bots] Failed to list Orca bots: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  async function buildSnapshot(): Promise<PluginStateSnapshot> {
+    const [credInfo, settings, selectedBots, rawHistory, rawReplyHistory] = await Promise.all([
+      readCredentials(),
+      readSettings(),
+      readSelectedBots(),
+      orca.storage.get(STORAGE_KEYS.history),
+      orca.storage.get(STORAGE_KEYS.replyHistory)
+    ])
+    return {
+      configured: Boolean(credInfo.creds),
+      hasAppSecret: credInfo.hasAppSecret,
+      appIdMasked: maskAppId(credInfo.appId),
+      ...(credInfo.appId ? { appId: credInfo.appId } : {}),
+      domain: credInfo.domain,
+      recipientOpenId: credInfo.recipientOpenId,
+      outboxDir: settings.outboxDir,
+      needsYouEnabled: settings.needsYouEnabled,
+      needsYouBotName: settings.needsYouBotName,
+      selectedBots,
+      availableBots: [...availableBots],
+      ...(needsYouLastError ? { needsYouLastError } : {}),
+      replyEnabled: settings.replyEnabled,
+      ws: wsClient.getStatus(),
+      qr: qrManager.getState(),
+      history: parseHistory(rawHistory),
+      replyHistory: parseReplyHistory(rawReplyHistory)
+    }
+  }
+
+  async function broadcastState(): Promise<PluginStateSnapshot> {
+    const snapshot = await buildSnapshot()
+    if (!disposed) {
+      orca.panels.post('state.changed', snapshot)
+    }
+    return snapshot
+  }
+
+  async function appendRecord(record: DeliveryRecord): Promise<void> {
+    const current = parseHistory(await orca.storage.get(STORAGE_KEYS.history))
+    const updated = appendHistory(current, record)
+    await orca.storage.set(STORAGE_KEYS.history, updated)
+  }
+
+  async function appendReply(record: ReplyRecord): Promise<void> {
+    const current = parseReplyHistory(await orca.storage.get(STORAGE_KEYS.replyHistory))
+    const updated = appendReplyHistory(current, record)
+    await orca.storage.set(STORAGE_KEYS.replyHistory, updated)
+    await broadcastState()
+  }
+
+  async function notifyDesktop(body: string): Promise<void> {
+    try {
+      await orca.host.call('notifications.show', {
+        title: 'Feishu Notify',
+        body
+      })
+    } catch {
+      // Notifications are best-effort and must never break delivery flow
+    }
+  }
+
+  const replyHandler = new NeedsYouReplyHandler({
+    getRecipientOpenId: async () => (await readCredentials()).recipientOpenId,
+    getSelectedBots: readSelectedBots,
+    findTrackedCard: async (messageId) => {
+      const map = parseCardMap(await orca.storage.get(STORAGE_KEYS.cardMap))
+      return findTrackedCard(map, messageId)
+    },
+    updateCard: async (messageId, card) => {
+      const { creds } = await readCredentials()
+      if (!creds) return { ok: false, error: 'Not configured' }
+      return feishu.updateCard(creds, messageId, card)
+    },
+    recordReply: appendReply,
+    execOrca: execOrcaFn,
+    nowFn,
+    log: (msg) => orca.log(msg)
+  })
+
+  const wsClient = new FeishuWsClient({
+    fetchFn,
+    createWebSocket,
+    nowFn,
+    log: (msg) => orca.log(msg),
+    onEvent: async (envelope) => replyHandler.handleEvent(envelope),
+    onStatusChange: () => {
+      void broadcastState()
+    }
+  })
+
+  async function syncWsConnection(forceRestart = false): Promise<void> {
+    if (disposed || disableTimers) return
+    const [settings, credInfo] = await Promise.all([readSettings(), readCredentials()])
+    if (!settings.replyEnabled) {
+      activeWsKey = ''
+      wsClient.stop('disabled')
+      return
+    }
+    if (!credInfo.creds) {
+      activeWsKey = ''
+      wsClient.stop('disconnected')
+      return
+    }
+    const nextKey = `${credInfo.creds.domain}:${credInfo.creds.appId}:${credInfo.creds.appSecret}`
+    if (!forceRestart && nextKey === activeWsKey) {
+      return
+    }
+    activeWsKey = nextKey
+    wsClient.start({
+      appId: credInfo.creds.appId,
+      appSecret: credInfo.creds.appSecret,
+      domain: credInfo.creds.domain
+    })
+  }
+
+  async function dispatchReminder(
+    payload: ReminderPayload,
+    source: DeliverySource
+  ): Promise<DeliveryRecord> {
+    const now = nowFn()
+    const id = randomUUID()
+
+    if (payload.dedupeKey) {
+      const dedupeMap = parseDedupeMap(await orca.storage.get(STORAGE_KEYS.dedupe))
+      if (isDeduped(dedupeMap, payload.dedupeKey, now)) {
+        const record: DeliveryRecord = {
+          id,
+          timestamp: now,
+          level: payload.level,
+          title: payload.title,
+          source,
+          status: 'deduped',
+          dedupeKey: payload.dedupeKey,
+          error: 'Skipped: duplicate dedupeKey within 24 hours.'
+        }
+        await appendRecord(record)
+        await broadcastState()
+        return record
+      }
+    }
+
+    const { creds } = await readCredentials()
+    if (!creds) {
+      const record: DeliveryRecord = {
+        id,
+        timestamp: now,
+        level: payload.level,
+        title: payload.title,
+        source,
+        status: 'failed',
+        error: 'Feishu Notify is not configured yet (missing App ID, App Secret, or recipient open_id).',
+        ...(payload.dedupeKey ? { dedupeKey: payload.dedupeKey } : {})
+      }
+      await appendRecord(record)
+      await broadcastState()
+      return record
+    }
+
+    const result = await feishu.sendReminder(creds, payload)
+    const record: DeliveryRecord = {
+      id,
+      timestamp: now,
+      level: payload.level,
+      title: payload.title,
+      source,
+      status: result.status,
+      ...(result.messageId ? { messageId: result.messageId } : {}),
+      ...(result.error ? { error: result.error } : {}),
+      ...(payload.dedupeKey ? { dedupeKey: payload.dedupeKey } : {})
+    }
+
+    if (payload.dedupeKey && (result.status === 'sent' || result.status === 'partial')) {
+      const dedupeMap = parseDedupeMap(await orca.storage.get(STORAGE_KEYS.dedupe))
+      await orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, payload.dedupeKey, now))
+    }
+
+    await appendRecord(record)
+    await broadcastState()
+
+    if (result.status === 'partial' || result.status === 'failed') {
+      orca.log(`[${source}] ${payload.level} "${payload.title}" -> ${result.status}: ${result.error ?? ''}`)
+      await notifyDesktop(result.error ?? `Reminder "${payload.title}" failed.`)
+    } else {
+      orca.log(`[${source}] ${payload.level} "${payload.title}" -> sent (${result.messageId ?? ''})`)
+    }
+
+    return record
+  }
+
+  const qrManager = new QrAuthManager({
+    fetchFn,
+    sleepFn,
+    nowFn,
+    log: (msg) => orca.log(msg),
+    onStateChange: (qrState: QrSessionState) => {
+      if (!disposed) {
+        orca.panels.post('qr.changed', qrState)
+      }
+    },
+    onSuccess: async (result) => {
+      await orca.secrets.set(SECRET_KEYS.appId, result.appId)
+      await orca.secrets.set(SECRET_KEYS.appSecret, result.appSecret)
+
+      const existing = parseStoredConfig(await orca.storage.get(STORAGE_KEYS.config))
+      await orca.storage.set(STORAGE_KEYS.config, {
+        domain: result.domain,
+        recipientOpenId: result.recipientOpenId ?? existing.recipientOpenId
+      })
+      feishu.clearTokenCache()
+      await syncWsConnection(true)
+      await broadcastState()
+      await notifyDesktop('Feishu bot app connected via QR scan.')
+    }
+  })
+
+  async function runOutboxScan(): Promise<{ processed: number }> {
+    if (outboxScanning || disposed) return { processed: 0 }
+    outboxScanning = true
+    try {
+      const { outboxDir } = await readSettings()
+      return await scanOutboxOnce({
+        outboxDir,
+        nowFn,
+        log: (msg) => orca.log(msg),
+        dispatch: async (payload) => dispatchReminder(payload, 'outbox'),
+        onInvalidFile: async (filename, error) => {
+          const record: DeliveryRecord = {
+            id: randomUUID(),
+            timestamp: nowFn(),
+            level: 'normal',
+            title: `[Invalid file] ${filename}`,
+            source: 'outbox',
+            status: 'failed',
+            error
+          }
+          await appendRecord(record)
+          await broadcastState()
+          orca.log(`[outbox] Invalid file ${filename}: ${error}`)
+        }
+      })
+    } finally {
+      outboxScanning = false
+    }
+  }
+
+  async function runNeedsYouPoll(): Promise<void> {
+    if (needsYouPolling || disposed) return
+    needsYouPolling = true
+    try {
+      const [{ needsYouEnabled }, selectedBots, { creds }] = await Promise.all([
+        readSettings(),
+        readSelectedBots(),
+        readCredentials()
+      ])
+      if (!needsYouEnabled || selectedBots.length === 0 || !creds) return
+
+      needsYouLastError = undefined
+      for (const botName of selectedBots) {
+        let items
+        try {
+          items = await fetchNeedsYouItems(botName, execOrcaFn)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          needsYouLastError = `${botName}: ${msg}`
+          orca.log(`[needs-you] Poll error for ${botName}: ${msg}`)
+          await broadcastState()
+          continue
+        }
+
+        for (const listItem of items) {
+          let detail = null
+          if (typeof listItem.number === 'number' && listItem.number > 0) {
+            try {
+              detail = await fetchItemDetail(listItem.number, execOrcaFn)
+            } catch (err) {
+              orca.log(
+                `[needs-you] item show #${listItem.number} failed: ${err instanceof Error ? err.message : String(err)}`
+              )
+            }
+          }
+          const item = detail?.item ?? listItem
+          const pendingAsks = detail?.pendingAsks ?? []
+          const dedupeKey = buildNeedsYouDedupeKey(botName, item, pendingAsks)
+
+          const dedupeMap = parseDedupeMap(await orca.storage.get(STORAGE_KEYS.dedupe))
+          if (isDeduped(dedupeMap, dedupeKey, nowFn())) continue
+
+          const card = buildNeedsYouCard(botName, item, pendingAsks)
+          const numPrefix = typeof item.number === 'number' ? `#${item.number} ` : ''
+          const title = `[${botName} · Needs you] ${numPrefix}${item.title}`
+          const result = await feishu.sendCard(creds, card)
+          const now = nowFn()
+
+          const record: DeliveryRecord = {
+            id: randomUUID(),
+            timestamp: now,
+            level: 'normal',
+            title,
+            source: 'needs-you',
+            status: result.status,
+            ...(result.messageId ? { messageId: result.messageId } : {}),
+            ...(result.error ? { error: result.error } : {}),
+            dedupeKey
+          }
+
+          if (result.status === 'sent' && result.messageId) {
+            await orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, dedupeKey, now))
+            if (typeof item.number === 'number' && item.number > 0) {
+              const existingMap = parseCardMap(await orca.storage.get(STORAGE_KEYS.cardMap))
+              await orca.storage.set(
+                STORAGE_KEYS.cardMap,
+                upsertTrackedCard(existingMap, {
+                  messageId: result.messageId,
+                  itemNumber: item.number,
+                  botName,
+                  title: item.title,
+                  askEventIds: pendingAsks.map((a) => a.askEventId),
+                  createdAt: now
+                })
+              )
+            }
+            orca.log(`[needs-you] Sent interactive card for ${botName} #${item.number ?? '?'} (${result.messageId})`)
+          } else {
+            orca.log(`[needs-you] Failed to send card for ${botName} #${item.number ?? '?'}: ${result.error ?? ''}`)
+          }
+
+          await appendRecord(record)
+          await broadcastState()
+        }
+      }
+    } catch (err) {
+      needsYouLastError = err instanceof Error ? err.message : String(err)
+      orca.log(`[needs-you] Poll error: ${needsYouLastError}`)
+      await broadcastState()
+    } finally {
+      needsYouPolling = false
+    }
+  }
+
+  async function refreshTimers(): Promise<void> {
+    if (outboxTimer) {
+      clearInterval(outboxTimer)
+      outboxTimer = null
+    }
+    if (needsYouTimer) {
+      clearInterval(needsYouTimer)
+      needsYouTimer = null
+    }
+    if (disableTimers || disposed) return
+
+    const settings = await readSettings()
+    outboxTimer = setInterval(() => {
+      void runOutboxScan()
+    }, settings.scanIntervalSeconds * 1000)
+    outboxTimer.unref?.()
+
+    if (settings.needsYouEnabled) {
+      needsYouTimer = setInterval(() => {
+        void runNeedsYouPoll()
+      }, settings.needsYouIntervalSeconds * 1000)
+      needsYouTimer.unref?.()
+    }
+  }
+
+  // Register panel <-> worker RPC handlers
+  orca.panels.handle('state.get', async () => buildSnapshot())
+
+  orca.panels.handle('qr.start', async (input) => {
+    const domain: FeishuDomain = input?.domain === 'lark' ? 'lark' : 'feishu'
+    return qrManager.start(domain)
+  })
+
+  orca.panels.handle('qr.cancel', async () => qrManager.cancel())
+
+  orca.panels.handle('config.saveManual', async (input: ManualConfigInput) => {
+    const appId = typeof input?.appId === 'string' ? input.appId.trim() : ''
+    const appSecretInput = typeof input?.appSecret === 'string' ? input.appSecret.trim() : ''
+    const recipientOpenId =
+      typeof input?.recipientOpenId === 'string' ? input.recipientOpenId.trim() : ''
+    const domain: FeishuDomain = input?.domain === 'lark' ? 'lark' : 'feishu'
+
+    if (!appId) throw new Error('App ID is required.')
+    if (!recipientOpenId) throw new Error('Recipient open_id is required.')
+
+    const existingSecret = (await orca.secrets.get(SECRET_KEYS.appSecret)) ?? ''
+    if (!appSecretInput && !existingSecret) {
+      throw new Error('App Secret is required.')
+    }
+
+    await orca.secrets.set(SECRET_KEYS.appId, appId)
+    if (appSecretInput) {
+      await orca.secrets.set(SECRET_KEYS.appSecret, appSecretInput)
+    }
+    await orca.storage.set(STORAGE_KEYS.config, {
+      domain,
+      recipientOpenId
+    })
+    feishu.clearTokenCache()
+    await syncWsConnection(true)
+    return broadcastState()
+  })
+
+  orca.panels.handle('config.clear', async () => {
+    qrManager.cancel()
+    activeWsKey = ''
+    wsClient.stop('disconnected')
+    await orca.secrets.delete(SECRET_KEYS.appId)
+    await orca.secrets.delete(SECRET_KEYS.appSecret)
+    await orca.storage.set(STORAGE_KEYS.config, {
+      domain: 'feishu',
+      recipientOpenId: ''
+    })
+    feishu.clearTokenCache()
+    return broadcastState()
+  })
+
+  orca.panels.handle('settings.setNeedsYou', async (input) => {
+    const enabled = Boolean(input?.enabled)
+    await orca.settings.set('needsYouEnabled', enabled)
+    needsYouLastError = undefined
+    await refreshTimers()
+    if (enabled && !disableTimers) {
+      void runNeedsYouPoll()
+    }
+    return broadcastState()
+  })
+
+  orca.panels.handle('settings.setSelectedBots', async (input) => {
+    const next = normalizeBotList(input?.bots)
+    await orca.storage.set(STORAGE_KEYS.selectedBots, next)
+    return broadcastState()
+  })
+
+  orca.panels.handle('settings.setOutboxDir', async (input) => {
+    const dir = typeof input?.outboxDir === 'string' ? input.outboxDir.trim() : ''
+    if (!dir) throw new Error('Outbox directory cannot be empty.')
+    await orca.settings.set('outboxDir', dir)
+    return broadcastState()
+  })
+
+  orca.panels.handle('bots.refresh', async () => {
+    await refreshAvailableBots()
+    return broadcastState()
+  })
+
+  orca.panels.handle('settings.setReplyEnabled', async (input) => {
+    const enabled = Boolean(input?.enabled)
+    await orca.settings.set('replyEnabled', enabled)
+    await syncWsConnection(false)
+    return broadcastState()
+  })
+
+  orca.panels.handle('ws.reconnect', async () => {
+    await syncWsConnection(true)
+    return broadcastState()
+  })
+
+  orca.panels.handle('notify.test', async (input: SendTestInput): Promise<SendTestOutput> => {
+    const level: ReminderLevel =
+      input?.level === 'urgent' || input?.level === 'phone' ? input.level : 'normal'
+    if (level === 'phone' && input?.confirmed !== true) {
+      throw new Error('Phone urgent test requires explicit confirmation.')
+    }
+
+    const levelLabels: Record<ReminderLevel, string> = {
+      normal: 'Normal Card Test',
+      urgent: 'In-App Urgent Test',
+      phone: 'Phone Urgent Test'
+    }
+
+    const record = await dispatchReminder(
+      {
+        level,
+        title: `Feishu Notify — ${levelLabels[level]}`,
+        body: `Sent from Orca Feishu Notify at **${new Date(nowFn()).toISOString()}**.\n\nLevel: \`${level}\``
+      },
+      'panel'
+    )
+    return { record }
+  })
+
+  orca.panels.handle('outbox.scanNow', async () => runOutboxScan())
+
+  orca.panels.handle('panel.selectTab', async (input) => {
+    const tab = input?.tab === 'settings' ? 'settings' : 'records'
+    if (!disposed) {
+      orca.panels.post('panel.tab', { tab })
+    }
+    return { ok: true }
+  })
+
+  orca.log('Feishu Notify worker activated (v0.2.0)')
+
+  const settingsSub = orca.settings.onDidChange(() => {
+    void Promise.all([refreshTimers(), syncWsConnection(false)]).then(() => broadcastState())
+  })
+
+  if (!disableTimers) {
+    void Promise.all([refreshTimers(), syncWsConnection(false), refreshAvailableBots()]).then(() =>
+      runOutboxScan()
+    )
+  }
+
+  activeDeactivate = () => {
+    disposed = true
+    if (outboxTimer) {
+      clearInterval(outboxTimer)
+      outboxTimer = null
+    }
+    if (needsYouTimer) {
+      clearInterval(needsYouTimer)
+      needsYouTimer = null
+    }
+    wsClient.stop('disconnected')
+    qrManager.dispose()
+    settingsSub.dispose()
+  }
+}
+
+export async function deactivate(): Promise<void> {
+  if (activeDeactivate) {
+    const fn = activeDeactivate
+    activeDeactivate = null
+    await fn()
+  }
+}

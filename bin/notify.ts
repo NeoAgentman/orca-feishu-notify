@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// CLI helper that writes a validated reminder JSON file atomically into the Feishu Notify outbox.
+import { randomBytes } from 'node:crypto'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+type ReminderLevel = 'normal' | 'urgent' | 'phone'
+
+interface CliArgs {
+  level: ReminderLevel
+  title: string
+  body: string
+  url?: string
+  dedupeKey?: string
+  from?: string
+  outbox: string
+  help: boolean
+}
+
+const DEFAULT_OUTBOX = '~/.feishu-notify/outbox'
+const VALID_LEVELS = new Set<string>(['normal', 'urgent', 'phone'])
+
+function expandHome(inputPath: string): string {
+  const trimmed = inputPath.trim()
+  if (trimmed === '~') return homedir()
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return join(homedir(), trimmed.slice(2))
+  }
+  return trimmed
+}
+
+function printHelp(): void {
+  const text = `Usage:
+  ./bin/notify.ts --title "<title>" --body "<markdown>" [options]
+
+Options:
+  --level <normal|urgent|phone>  Reminder level (default: normal)
+  --title <text>                 Card title (required)
+  --body <markdown|->            Card markdown body; pass "-" to read from stdin (required)
+  --url <https://...>            Optional action link button URL
+  --dedupe-key <key>             Optional 24-hour deduplication key
+  --from <name>                  Optional sender name displayed on the card
+  --outbox <dir>                 Outbox folder (default: $FEISHU_NOTIFY_OUTBOX or ${DEFAULT_OUTBOX})
+  -h, --help                     Show this help message
+`
+  process.stdout.write(text)
+}
+
+function parseArgs(argv: string[]): CliArgs {
+  let level: ReminderLevel = 'normal'
+  let title = ''
+  let body = ''
+  let url: string | undefined
+  let dedupeKey: string | undefined
+  let from: string | undefined
+  let outbox = process.env.FEISHU_NOTIFY_OUTBOX || DEFAULT_OUTBOX
+  let help = false
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '-h' || arg === '--help') {
+      help = true
+      continue
+    }
+    const next = argv[i + 1]
+    if (arg === '--level') {
+      if (!next || !VALID_LEVELS.has(next)) {
+        throw new Error(`Invalid --level "${next ?? ''}". Expected normal, urgent, or phone.`)
+      }
+      level = next as ReminderLevel
+      i++
+    } else if (arg === '--title') {
+      if (next === undefined) throw new Error('Missing value for --title')
+      title = next
+      i++
+    } else if (arg === '--body') {
+      if (next === undefined) throw new Error('Missing value for --body')
+      body = next
+      i++
+    } else if (arg === '--url') {
+      if (next === undefined) throw new Error('Missing value for --url')
+      url = next
+      i++
+    } else if (arg === '--dedupe-key' || arg === '--dedupeKey') {
+      if (next === undefined) throw new Error(`Missing value for ${arg}`)
+      dedupeKey = next
+      i++
+    } else if (arg === '--from') {
+      if (next === undefined) throw new Error('Missing value for --from')
+      from = next
+      i++
+    } else if (arg === '--outbox') {
+      if (next === undefined) throw new Error('Missing value for --outbox')
+      outbox = next
+      i++
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+
+  return { level, title, body, url, dedupeKey, from, outbox, help }
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2))
+  if (args.help) {
+    printHelp()
+    return
+  }
+
+  const title = args.title.trim()
+  if (!title) {
+    throw new Error('--title is required and cannot be empty.')
+  }
+
+  const body = args.body === '-' ? await readStdin() : args.body
+  if (!body && args.body !== '') {
+    throw new Error('--body is required.')
+  }
+
+  if (args.url) {
+    const parsed = new URL(args.url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('--url must start with http:// or https://')
+    }
+  }
+
+  const payload: Record<string, string> = {
+    level: args.level,
+    title,
+    body
+  }
+  if (args.url) payload.url = args.url.trim()
+  if (args.dedupeKey?.trim()) payload.dedupeKey = args.dedupeKey.trim()
+  if (args.from?.trim()) payload.from = args.from.trim()
+
+  const outboxDir = expandHome(args.outbox)
+  await mkdir(outboxDir, { recursive: true })
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const suffix = randomBytes(4).toString('hex')
+  const finalName = `${stamp}-${suffix}.json`
+  const tmpPath = join(outboxDir, `.tmp-${finalName}`)
+  const finalPath = join(outboxDir, finalName)
+
+  await writeFile(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
+  await rename(tmpPath, finalPath)
+  process.stdout.write(`${finalPath}\n`)
+}
+
+main().catch((err: unknown) => {
+  process.stderr.write(`Error: ${err instanceof Error ? err.message : String(err)}\n`)
+  process.exit(1)
+})

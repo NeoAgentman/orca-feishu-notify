@@ -1,0 +1,295 @@
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, assert, describe, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
+import type { FetchLike } from './qr-auth'
+import * as workerModule from './worker'
+import { resetWorkerTestOverrides, setWorkerTestOverrides } from './worker'
+import { buildTestRequestInput } from './panel-requests'
+import { SECRET_KEYS } from './store'
+
+function jsonResp(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(body)
+  }
+}
+
+let activeWorker: TestWorker | undefined
+let tempDirs: string[] = []
+
+afterEach(async () => {
+  await activeWorker?.deactivate()
+  activeWorker = undefined
+  resetWorkerTestOverrides()
+  for (const dir of tempDirs) {
+    await rm(dir, { recursive: true, force: true })
+  }
+  tempDirs = []
+})
+
+describe('Feishu Notify worker', () => {
+  test('saves manual credentials in secrets and never exposes App Secret to panel', async () => {
+    setWorkerTestOverrides({ disableTimers: true })
+    activeWorker = await mountWorker(workerModule)
+
+    const initial = await activeWorker.request('state.get')
+    assert.equal(initial.configured, false)
+    assert.equal(initial.hasAppSecret, false)
+
+    const saved = await activeWorker.request('config.saveManual', {
+      appId: 'cli_manual_12345',
+      appSecret: 'sec_super_secret',
+      recipientOpenId: 'ou_user_999',
+      domain: 'feishu'
+    })
+
+    assert.equal(saved.configured, true)
+    assert.equal(saved.hasAppSecret, true)
+    assert.equal(saved.recipientOpenId, 'ou_user_999')
+    assert.ok(!JSON.stringify(saved).includes('sec_super_secret'))
+
+    // Updating recipient without re-entering App Secret preserves existing secret
+    const updated = await activeWorker.request('config.saveManual', {
+      appId: 'cli_manual_12345',
+      recipientOpenId: 'ou_user_updated',
+      domain: 'lark'
+    })
+    assert.equal(updated.configured, true)
+    assert.equal(updated.domain, 'lark')
+    assert.equal(updated.recipientOpenId, 'ou_user_updated')
+    assert.equal(activeWorker.host.data().secrets[SECRET_KEYS.appSecret], 'sec_super_secret')
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('enforces phone confirmation and records partial failure without retrying', async () => {
+    let phoneCalls = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_1', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        return jsonResp({ code: 0, data: { message_id: 'om_test_1' } })
+      }
+      if (url.includes('/urgent_phone')) {
+        phoneCalls++
+        return jsonResp({ code: 230025, msg: 'no phone quota' }, 400)
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000 })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_test_app',
+        [SECRET_KEYS.appSecret]: 'sec_test_secret'
+      },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_me' }
+      }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    // Phone test without confirmation must reject
+    await assert.rejects(
+      () => activeWorker!.request('notify.test', { level: 'phone' }),
+      /requires explicit confirmation/
+    )
+    assert.equal(phoneCalls, 0)
+
+    // With confirmed: true, sends card and tries phone buzz once
+    const { record } = await activeWorker.request('notify.test', { level: 'phone', confirmed: true })
+    assert.equal(record.status, 'partial')
+    assert.equal(record.messageId, 'om_test_1')
+    assert.equal(phoneCalls, 1)
+    assert.equal(activeWorker.host.callsOf('notifications.show').length, 1)
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('accepts normal and urgent notify.test payloads without confirmed key', async () => {
+    const calledUrls: string[] = []
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      calledUrls.push(url)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_nu', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        return jsonResp({ code: 0, data: { message_id: 'om_nu_1' } })
+      }
+      if (url.includes('/urgent_app')) {
+        return jsonResp({ code: 0, data: { invalid_user_id_list: [] } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000 })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_test_app',
+        [SECRET_KEYS.appSecret]: 'sec_test_secret'
+      },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_me' }
+      }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    const normalRes = await activeWorker.request('notify.test', buildTestRequestInput('normal'))
+    assert.equal(normalRes.record.status, 'sent')
+    assert.equal(normalRes.record.level, 'normal')
+
+    const urgentRes = await activeWorker.request('notify.test', buildTestRequestInput('urgent'))
+    assert.equal(urgentRes.record.status, 'sent')
+    assert.equal(urgentRes.record.level, 'urgent')
+    assert.ok(calledUrls.some((u) => u.includes('/urgent_app')))
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('scans outbox, sends reminder, and deduplicates within 24 hours', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-outbox-'))
+    tempDirs.push(outboxDir)
+
+    let sendCount = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_2', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sendCount++
+        return jsonResp({ code: 0, data: { message_id: `om_${sendCount}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    let now = 2_000_000_000_000
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => now })
+
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_outbox_app',
+        [SECRET_KEYS.appSecret]: 'sec_outbox_secret'
+      },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' }
+      },
+      settings: {
+        outboxDir
+      }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    await writeFile(
+      join(outboxDir, 'a.json'),
+      JSON.stringify({ level: 'normal', title: 'Task A', body: 'First', dedupeKey: 'task-a' }),
+      'utf8'
+    )
+    await writeFile(
+      join(outboxDir, 'b.json'),
+      JSON.stringify({ level: 'normal', title: 'Task A dup', body: 'Second', dedupeKey: 'task-a' }),
+      'utf8'
+    )
+
+    const scan1 = await activeWorker.request('outbox.scanNow')
+    assert.equal(scan1.processed, 2)
+    assert.equal(sendCount, 1)
+
+    const sentFiles = (await readdir(join(outboxDir, 'sent'))).sort()
+    assert.deepEqual(sentFiles, ['a.json', 'b.json'])
+
+    // After 24h + 1ms, same dedupeKey sends again
+    now += 24 * 60 * 60 * 1000 + 1
+    await writeFile(
+      join(outboxDir, 'c.json'),
+      JSON.stringify({ level: 'normal', title: 'Task A next day', body: 'Third', dedupeKey: 'task-a' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    assert.equal(sendCount, 2)
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('completes mocked QR start and stores app credentials + recipient open_id', async () => {
+    const fetchFn: FetchLike = async (_input, init) => {
+      const action = new URLSearchParams(String(init?.body ?? '')).get('action')
+      if (action === 'init') return jsonResp({ supported_auth_methods: ['client_secret'] })
+      if (action === 'begin') {
+        return jsonResp({
+          device_code: 'dev_worker',
+          verification_uri_complete: 'https://accounts.feishu.cn/oauth/v1/user_code?user_code=WORK-1',
+          interval: 1,
+          expire_in: 120
+        })
+      }
+      return jsonResp({
+        client_id: 'cli_from_qr',
+        client_secret: 'sec_from_qr',
+        user_info: { open_id: 'ou_from_qr', tenant_brand: 'feishu' }
+      })
+    }
+
+    setWorkerTestOverrides({
+      fetchFn,
+      sleepFn: async () => {},
+      disableTimers: true
+    })
+    activeWorker = await mountWorker(workerModule)
+
+    const qrState = await activeWorker.request('qr.start', { domain: 'feishu' })
+    assert.equal(qrState.phase, 'ready')
+
+    // Let background poll microtasks settle
+    for (let i = 0; i < 10; i++) {
+      const snap = await activeWorker.request('state.get')
+      if (snap.configured) break
+      await new Promise((r) => setTimeout(r, 10))
+    }
+
+    const finalState = await activeWorker.request('state.get')
+    assert.equal(finalState.configured, true)
+    assert.equal(finalState.recipientOpenId, 'ou_from_qr')
+    assert.equal(activeWorker.host.data().secrets[SECRET_KEYS.appId], 'cli_from_qr')
+    assert.equal(activeWorker.host.data().secrets[SECRET_KEYS.appSecret], 'sec_from_qr')
+    assert.ok(!JSON.stringify(finalState).includes('sec_from_qr'))
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('migrates legacy needsYouBotName to selectedBots and refreshes available bots', async () => {
+    setWorkerTestOverrides({
+      disableTimers: true,
+      execOrcaFn: async (args) => {
+        if (args[0] === 'bot' && args[1] === 'list') {
+          return JSON.stringify({
+            ok: true,
+            result: {
+              bots: [
+                { id: 'b1', name: 'Assistant', agent: 'claude', paused: false },
+                { id: 'b2', name: 'Researcher', agent: 'codex', paused: false }
+              ]
+            }
+          })
+        }
+        return JSON.stringify({ ok: true, result: { items: [] } })
+      }
+    })
+    const host = mockHost({
+      settings: { needsYouBotName: 'Assistant' }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    const initial = await activeWorker.request('state.get')
+    assert.deepEqual(initial.selectedBots, ['Assistant'])
+
+    const refreshed = await activeWorker.request('bots.refresh')
+    assert.equal(refreshed.availableBots.length, 2)
+
+    const updated = await activeWorker.request('settings.setSelectedBots', {
+      bots: ['Assistant', 'Researcher']
+    })
+    assert.deepEqual(updated.selectedBots, ['Assistant', 'Researcher'])
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+})

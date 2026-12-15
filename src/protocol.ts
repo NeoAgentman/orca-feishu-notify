@@ -1,0 +1,154 @@
+// Shared panel <-> worker protocol types for Feishu Notify.
+export type FeishuDomain = 'feishu' | 'lark'
+
+export type ReminderLevel = 'normal' | 'urgent' | 'phone'
+
+export type DeliveryStatus = 'sent' | 'partial' | 'failed' | 'deduped'
+
+export type DeliverySource = 'panel' | 'outbox' | 'needs-you'
+
+export interface ReminderPayload {
+  level: ReminderLevel
+  title: string
+  body: string
+  url?: string
+  dedupeKey?: string
+  /** Optional sender name displayed on the reminder card. */
+  from?: string
+}
+
+export interface OrcaBotSummary {
+  id: string
+  name: string
+  agent?: string
+  paused?: boolean
+}
+
+export interface DeliveryRecord {
+  id: string
+  timestamp: number
+  level: ReminderLevel
+  title: string
+  source: DeliverySource
+  status: DeliveryStatus
+  messageId?: string
+  error?: string
+  dedupeKey?: string
+}
+
+export type ReplySource = 'button' | 'quote'
+export type ReplyStatus = 'replied' | 'duplicate' | 'rejected' | 'failed'
+
+export interface ReplyRecord {
+  id: string
+  timestamp: number
+  itemNumber: number
+  askEventId?: string
+  answer: string
+  source: ReplySource
+  status: ReplyStatus
+  error?: string
+}
+
+export type WsConnectionPhase =
+  | 'disabled'
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'error'
+
+export interface WsStatusSnapshot {
+  phase: WsConnectionPhase
+  lastConnectedAt?: number
+  lastEventAt?: number
+  lastError?: string
+  reconnectAttempt: number
+}
+
+export type QrSessionPhase =
+  | 'idle'
+  | 'starting'
+  | 'ready'
+  | 'domain_switched'
+  | 'succeeded'
+  | 'expired'
+  | 'denied'
+  | 'cancelled'
+  | 'error'
+
+export interface QrSessionState {
+  sessionId: string | null
+  phase: QrSessionPhase
+  domain: FeishuDomain
+  qrSvgDataUri?: string
+  userCode?: string
+  expiresAt?: number
+  message?: string
+}
+
+export interface PluginStateSnapshot {
+  configured: boolean
+  hasAppSecret: boolean
+  appIdMasked: string
+  /** Non-secret App ID used to construct Feishu Open Platform console deep links. */
+  appId?: string
+  domain: FeishuDomain
+  recipientOpenId: string
+  outboxDir: string
+  needsYouEnabled: boolean
+  needsYouBotName: string
+  /** Selected Orca bots for Needs you push & Feishu reply. */
+  selectedBots: string[]
+  /** Local Orca bots discovered via `orca bot list --json`. */
+  availableBots: OrcaBotSummary[]
+  needsYouLastError?: string
+  replyEnabled: boolean
+  ws: WsStatusSnapshot
+  qr: QrSessionState
+  history: DeliveryRecord[]
+  replyHistory: ReplyRecord[]
+}
+
+export interface ManualConfigInput {
+  appId: string
+  /** Optional when updating an existing config; blank keeps the stored secret. */
+  appSecret?: string
+  recipientOpenId: string
+  domain: FeishuDomain
+}
+
+export interface SendTestInput {
+  level: ReminderLevel
+  /** Required to be true for phone urgent tests. */
+  confirmed?: boolean
+}
+
+export interface SendTestOutput {
+  record: DeliveryRecord
+}
+
+declare module 'orca' {
+  interface PluginRequests {
+    'state.get': { output: PluginStateSnapshot }
+    'qr.start': { input?: { domain?: FeishuDomain }; output: QrSessionState }
+    'qr.cancel': { output: QrSessionState }
+    'config.saveManual': { input: ManualConfigInput; output: PluginStateSnapshot }
+    'config.clear': { output: PluginStateSnapshot }
+    'settings.setNeedsYou': { input: { enabled: boolean }; output: PluginStateSnapshot }
+    'settings.setSelectedBots': { input: { bots: string[] }; output: PluginStateSnapshot }
+    'settings.setOutboxDir': { input: { outboxDir: string }; output: PluginStateSnapshot }
+    'bots.refresh': { output: PluginStateSnapshot }
+    'settings.setReplyEnabled': { input: { enabled: boolean }; output: PluginStateSnapshot }
+    'ws.reconnect': { output: PluginStateSnapshot }
+    'notify.test': { input: SendTestInput; output: SendTestOutput }
+    'outbox.scanNow': { output: { processed: number } }
+    'panel.selectTab': { input: { tab: 'records' | 'settings' }; output: { ok: boolean } }
+  }
+
+  interface PluginPanelEvents {
+    'state.changed': PluginStateSnapshot
+    'qr.changed': QrSessionState
+    'panel.tab': { tab: 'records' | 'settings' }
+  }
+}
