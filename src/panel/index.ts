@@ -1,4 +1,5 @@
-// Feishu Notify sidebar panel (html). Two tabs: Records (default once configured) and Settings.
+// Feishu Notify sidebar panel (html). Shows the setup guide while it is active, otherwise two
+// tabs: Records (default once configured) and Settings.
 // View modules render cards; this file owns the top-level layout and the worker event wiring.
 import type { PluginStateSnapshot, QrSessionState } from '../shared/protocol'
 import { STYLES } from './styles'
@@ -7,10 +8,11 @@ import { renderCompactStatusStrip, renderHistoryCard, renderReplyHistoryCard } f
 import {
   renderConnectionDetailsCard,
   renderOutboxSettingsCard,
-  renderReplySelfCheckCard,
+  renderSetupGuideCard,
   renderTestCard
 } from './settings'
 import { renderSetupCard, setQrDomain, syncCountdownTimer } from './setup'
+import { renderGuide } from './guide'
 
 let tabInitialized = false
 
@@ -70,6 +72,13 @@ function render(): void {
     return
   }
 
+  if (P.state.onboarding.record.status === 'active') {
+    root.append(el('div', { class: 'container' }, renderGuide(P.state)))
+    restoreFocus?.()
+    syncCountdownTimer()
+    return
+  }
+
   const container = el('div', { class: 'container' }, renderMainTabs())
   if (P.mainTab === 'records') {
     container.append(
@@ -80,10 +89,10 @@ function render(): void {
   } else {
     container.append(
       renderConnectionDetailsCard(P.state),
+      renderSetupGuideCard(P.state),
       renderOutboxSettingsCard(P.state),
-      renderReplySelfCheckCard(P.state),
-      renderSetupCard(P.state),
-      renderTestCard(P.state)
+      renderTestCard(P.state),
+      renderSetupCard(P.state)
     )
   }
 

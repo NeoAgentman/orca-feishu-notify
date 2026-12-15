@@ -14,7 +14,7 @@ import {
 } from '../outbox/settings-input'
 import { LANGUAGE_SETTINGS, type LanguageSetting } from '../i18n'
 import { buildTestRequestInput } from './requests'
-import { P, el, formatTime, openExternalUrl, requestRender, runAction, setState, tx, wsBadge, type Feedback } from './core'
+import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, tx, wsBadge, type Feedback } from './core'
 
 let phoneConfirmOpen = false
 let outboxFeedback: Feedback | null = null
@@ -36,11 +36,26 @@ export function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement
     el('span', { class: 'muted' }, tx('conn.appSecret')),
     el('span', { class: 'muted' }, s.hasAppSecret ? tx('conn.secretStored') : tx('conn.notSet')),
     el('span', { class: 'muted' }, tx('conn.recipient')),
-    el('span', { class: 'mono' }, s.recipientOpenId || '—'),
+    el('span', { class: 'mono' }, s.recipientOpenId ? maskOpenId(s.recipientOpenId) : '—'),
     el('span', { class: 'muted' }, tx('conn.outbox')),
     el('span', { class: 'mono' }, s.outboxDir)
   )
 
+  const card = el('section', { class: 'card' }, header, kv, ...renderWatchControls(s))
+
+  if (s.needsYouLastError) {
+    card.append(el('div', { class: 'banner warning' }, tx('conn.needsYouError', { error: s.needsYouLastError })))
+  }
+  return card
+}
+
+/**
+ * Needs you push, Feishu replies, watched bots and language. Shared by the Settings tab and the
+ * setup guide's settings step (which marks the recommended choices).
+ */
+export function renderWatchControls(s: PluginStateSnapshot, showRecommended = false): HTMLElement[] {
+  const recommended = (): HTMLElement | null =>
+    showRecommended ? el('span', { class: 'badge badge-accent' }, tx('guide.settings.recommended')) : null
   const languageSelect = el('select', { 'aria-label': tx('conn.language') })
   for (const option of LANGUAGE_SETTINGS) {
     languageSelect.append(el('option', { value: option }, tx(`lang.${option}`)))
@@ -123,13 +138,9 @@ export function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement
     }
   }
 
-  const card = el(
-    'section',
-    { class: 'card' },
-    header,
-    kv,
-    el('label', { class: 'switch-label' }, needsYouCheckbox, tx('conn.autoPush')),
-    el('label', { class: 'switch-label' }, replyCheckbox, tx('conn.replyToggle')),
+  return [
+    el('label', { class: 'switch-label' }, needsYouCheckbox, tx('conn.autoPush'), recommended()),
+    el('label', { class: 'switch-label' }, replyCheckbox, tx('conn.replyToggle'), recommended()),
     el(
       'div',
       { class: 'field' },
@@ -137,12 +148,7 @@ export function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement
       botListEl
     ),
     el('div', { class: 'field' }, el('label', {}, tx('conn.language')), languageSelect)
-  )
-
-  if (s.needsYouLastError) {
-    card.append(el('div', { class: 'banner warning' }, tx('conn.needsYouError', { error: s.needsYouLastError })))
-  }
-  return card
+  ]
 }
 
 const OUTBOX_CHECKS: Record<OutboxField, (raw: unknown) => SettingCheck<string | number>> = {
@@ -297,11 +303,11 @@ export function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
   return card
 }
 
-export function renderReplySelfCheckCard(s: PluginStateSnapshot): HTMLElement {
-  const consoleBase = s.domain === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn'
-  const eventUrl = s.appId ? `${consoleBase}/app/${encodeURIComponent(s.appId)}/event` : `${consoleBase}/app`
-  const authUrl = s.appId ? `${consoleBase}/app/${encodeURIComponent(s.appId)}/auth` : `${consoleBase}/app`
-
+/**
+ * Long connection status plus entry points back into the setup guide (the full permission and
+ * event checklist lives in the guide's checks step).
+ */
+export function renderSetupGuideCard(s: PluginStateSnapshot): HTMLElement {
   const reconnectBtn = el('button', {}, tx('check.reconnect'))
   reconnectBtn.disabled = P.busy || !s.configured || !s.replyEnabled
   reconnectBtn.addEventListener('click', () => {
@@ -311,40 +317,37 @@ export function renderReplySelfCheckCard(s: PluginStateSnapshot): HTMLElement {
     })
   })
 
-  const openEventsBtn = el('button', { class: 'link-btn' }, tx('check.openEvents'))
-  openEventsBtn.addEventListener('click', () => openExternalUrl(eventUrl))
+  const rerunBtn = el('button', { class: 'primary' }, tx('setupGuide.rerun'))
+  rerunBtn.disabled = P.busy
+  rerunBtn.addEventListener('click', () => {
+    void runAction(async () => {
+      setState(await orca.plugin.request('onboarding.restart'))
+    })
+  })
 
-  const openAuthBtn = el('button', { class: 'link-btn' }, tx('check.openAuth'))
-  openAuthBtn.addEventListener('click', () => openExternalUrl(authUrl))
+  const checksBtn = el('button', {}, tx('setupGuide.openChecks'))
+  checksBtn.disabled = P.busy || !s.configured
+  checksBtn.addEventListener('click', () => {
+    void runAction(async () => {
+      setState(await orca.plugin.request('onboarding.go', { step: 'checks' }))
+    })
+  })
 
-  const header = el(
-    'div',
-    { class: 'card-header' },
-    el('h2', { class: 'card-title' }, tx('check.title')),
-    wsBadge(s.ws)
+  const card = el(
+    'section',
+    { class: 'card' },
+    el('div', { class: 'card-header' }, el('h2', { class: 'card-title' }, tx('setupGuide.title')), wsBadge(s.ws)),
+    el('div', { class: 'muted' }, tx('setupGuide.desc')),
+    el(
+      'div',
+      { class: 'kv-grid' },
+      el('span', { class: 'muted' }, tx('check.lastEvent')),
+      el('span', {}, s.ws.lastEventAt ? formatTime(s.ws.lastEventAt) : tx('check.never')),
+      el('span', { class: 'muted' }, tx('check.connectedAt')),
+      el('span', {}, s.ws.lastConnectedAt ? formatTime(s.ws.lastConnectedAt) : '—')
+    ),
+    el('div', { class: 'row' }, rerunBtn, checksBtn, reconnectBtn)
   )
-
-  const kv = el(
-    'div',
-    { class: 'kv-grid' },
-    el('span', { class: 'muted' }, tx('check.lastEvent')),
-    el('span', {}, s.ws.lastEventAt ? formatTime(s.ws.lastEventAt) : tx('check.never')),
-    el('span', { class: 'muted' }, tx('check.connectedAt')),
-    el('span', {}, s.ws.lastConnectedAt ? formatTime(s.ws.lastConnectedAt) : '—')
-  )
-
-  const checklist = el(
-    'div',
-    { class: 'banner' },
-    el('div', { style: 'font-weight: 600;' }, tx('check.listTitle')),
-    el('div', { class: 'muted' }, tx('check.step1')),
-    el('div', { class: 'muted' }, tx('check.step2')),
-    el('div', { class: 'muted' }, tx('check.step3')),
-    el('div', { class: 'muted' }, tx('check.step4')),
-    el('div', { class: 'row' }, openAuthBtn, openEventsBtn)
-  )
-
-  const card = el('section', { class: 'card' }, header, kv, el('div', { class: 'row' }, reconnectBtn), checklist)
   if (s.ws.lastError) {
     card.append(el('div', { class: 'banner warning' }, tx('check.lastWsError', { error: s.ws.lastError })))
   }

@@ -204,7 +204,18 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
   )
 }
 
-export function renderSetupCard(s: PluginStateSnapshot): HTMLElement {
+/** Tenant permissions the app needs (same list the QR flow pre-fills). */
+export const REQUIRED_SCOPES = REQUIRED_TENANT_SCOPES
+
+/** Feishu / Lark developer console link; `page` is a section of the app (auth, event, version). */
+export function consoleUrl(s: PluginStateSnapshot, page: '' | 'auth' | 'event' | 'version'): string {
+  const base = s.domain === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn'
+  if (!s.appId) return `${base}/app`
+  return `${base}/app/${encodeURIComponent(s.appId)}${page ? `/${page}` : ''}`
+}
+
+/** QR / manual app setup. `embedded` drops the card chrome for use inside the setup guide. */
+export function renderSetupCard(s: PluginStateSnapshot, embedded = false): HTMLElement {
   const qrTabBtn = el('button', { class: setupTab === 'qr' ? 'tab active' : 'tab' }, tx('setup.qrTab'))
   qrTabBtn.addEventListener('click', () => {
     setupTab = 'qr'
@@ -220,5 +231,6 @@ export function renderSetupCard(s: PluginStateSnapshot): HTMLElement {
   const tabs = el('div', { class: 'tabs' }, qrTabBtn, manualTabBtn)
   const body = setupTab === 'qr' ? renderQrTab(s.qr) : renderManualTab(s)
 
+  if (embedded) return el('div', { class: 'field' }, tabs, body)
   return el('section', { class: 'card' }, el('h2', { class: 'card-title' }, tx('setup.title')), tabs, body)
 }

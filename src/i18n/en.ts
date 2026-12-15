@@ -92,19 +92,11 @@ export const en = {
   'lang.en': 'English',
 
   // Panel: reply self-check
-  'check.title': 'Reply Self-Check',
   'check.reconnect': 'Reconnect WS',
   'check.reconnected': 'WebSocket reconnection triggered.',
-  'check.openEvents': 'Open Events & Callbacks ↗',
-  'check.openAuth': 'Open Permissions ↗',
   'check.lastEvent': 'Last Event',
   'check.never': 'Never',
   'check.connectedAt': 'Connected At',
-  'check.listTitle': 'Open Platform Checklist (for existing apps):',
-  'check.step1': '1. Permissions: enable im:message.p2p_msg:readonly (for quoted text replies).',
-  'check.step2': '2. Events & Callbacks: choose "Use long connection (WebSocket)".',
-  'check.step3': '3. Subscribe to event im.message.receive_v1 and callback card.action.trigger.',
-  'check.step4': '4. Create & publish a new app version so changes take effect.',
   'check.lastWsError': 'Last WS error: {error}',
 
   // Panel: app setup
@@ -152,7 +144,95 @@ export const en = {
   'test.partial': 'Card sent, but {level} escalation failed.',
   'test.failed': 'Test ({level}) failed.',
 
-  // Setup verification card
+  // Setup guide (shared)
+  'guide.title': 'Set up Feishu Notify',
+  'guide.stepOf': 'Step {n} of {total}',
+  'guide.back': 'Back',
+  'guide.next': 'Next',
+  'guide.skip': 'Skip setup for now',
+  'guide.step.welcome': 'Welcome',
+  'guide.step.app': 'App',
+  'guide.step.checks': 'Checks',
+  'guide.step.settings': 'Settings',
+  'guide.step.test': 'Test',
+  'guide.step.skill': 'Skill',
+  'guide.step.done': 'Done',
+  'guide.badge.done': 'Done',
+  'guide.badge.todo': 'To do',
+  'guide.badge.attention': 'Needs attention',
+  'guide.badge.optional': 'Optional',
+
+  // Step 1: welcome
+  'guide.welcome.title': 'Welcome to Feishu Notify',
+  'guide.welcome.intro':
+    'Get important reminders from Orca on Feishu or Lark, and answer your bots\' Needs you items right from the chat.',
+  'guide.welcome.f1': 'Three levels: a plain card, an in-app urgent buzz, or a phone-call buzz for real emergencies.',
+  'guide.welcome.f2': 'Needs you items from the Orca bots you pick arrive as cards you can answer with a tap or a quoted reply.',
+  'guide.welcome.f3': 'Scripts and agents send reminders by writing a small JSON file to an outbox folder.',
+  'guide.welcome.stepsTitle': 'What happens next (about 5–10 minutes):',
+  'guide.welcome.s1': 'Create a Feishu / Lark app by scanning a QR code (or enter one by hand).',
+  'guide.welcome.s2': 'Check permissions, events and the long connection.',
+  'guide.welcome.s3': 'Choose which bots to watch, the outbox folder and the language.',
+  'guide.welcome.s4': 'Send yourself a test reminder.',
+  'guide.welcome.s5': 'Optionally install the agent skill into your Orca bots.',
+  'guide.welcome.start': 'Get started',
+
+  // Step 2: app
+  'guide.app.title': 'Create the Feishu / Lark app',
+  'guide.app.desc':
+    'Scanning the QR code creates a custom app with the bot, permissions, events and callbacks already filled in, and saves your open_id as the only recipient. The App Secret is kept in Orca\'s encrypted storage.',
+  'guide.app.connected': 'Connected · App ID {id}',
+  'guide.app.notConnected': 'Not connected yet',
+  'guide.app.needConfig': 'Connect an app (and a recipient open_id) to continue.',
+  'guide.app.manualTitle': 'Setting the app up by hand',
+  'guide.app.manual1': 'Create a custom app in the Open Platform and add the Bot capability.',
+  'guide.app.manual2': 'Permissions: enable all of these:',
+  'guide.app.manual3': 'Events & callbacks: choose "Receive events through a persistent connection", add the event im.message.receive_v1 and the callback card.action.trigger.',
+  'guide.app.manual4': 'Create a version and publish it, then paste the App ID and App Secret below.',
+  'guide.app.openConsole': 'Open Developer Console ↗',
+  'scope.im:message': 'read and send messages',
+  'scope.im:message:send_as_bot': 'send messages as the bot',
+  'scope.im:message.p2p_msg:readonly': 'read your direct messages to the bot (quoted replies)',
+  'scope.im:message.urgent': 'in-app urgent buzz',
+  'scope.im:message.urgent:sms': 'SMS urgent buzz',
+  'scope.im:message.urgent:phone': 'phone-call urgent buzz',
+
+  // Step 3: checks
+  'guide.checks.title': 'Check permissions and events',
+  'guide.checks.desc':
+    'The plugin checks what it can by itself. A few things are only visible in the Feishu Open Platform: open the page, look, and tick them.',
+  'guide.checks.run': 'Run checks',
+  'guide.checks.sendCard': 'Send verification card',
+  'guide.checks.resendCard': 'Send again',
+  'guide.checks.cardHint':
+    'In Feishu, tap "Verify" on the card, then send the bot any message (for example "hi"). Both items turn green here when they arrive.',
+  'guide.checks.openAuth': 'Permissions ↗',
+  'guide.checks.openEvents': 'Events & callbacks ↗',
+  'guide.checks.openVersions': 'Versions ↗',
+  'guide.checks.manualDone': 'Done',
+  'guide.checks.continueHint': 'You can continue now and come back later from Settings → Setup guide.',
+  'check.state.ok': 'OK',
+  'check.state.confirmed': 'Confirmed',
+  'check.state.todo': 'Not yet',
+  'check.state.fail': 'Problem',
+  'check.state.off': 'Off',
+  'check.credentials.label': 'App ID and App Secret work',
+  'check.credentials.hint': 'The plugin gets an access token with them.',
+  'check.bot.label': 'Bot capability is enabled',
+  'check.bot.hint': 'Read from the bot info API.',
+  'check.published.label': 'A version with the bot is published',
+  'check.published.hint': 'Detected when the verification card is delivered; otherwise check Versions.',
+  'check.longConnection.label': 'Long connection is connected',
+  'check.longConnection.hint': 'Needed for replies; it runs inside Orca, so it is only up while Orca is open.',
+  'check.send.label': 'The bot can message you',
+  'check.send.hint': 'Detected when the verification card is delivered (im:message, im:message:send_as_bot).',
+  'check.callback.label': 'Card callback card.action.trigger',
+  'check.callback.hint': 'Detected when you tap "Verify" on the card. Needed for answer buttons.',
+  'check.messageEvent.label': 'Message event im.message.receive_v1',
+  'check.messageEvent.hint':
+    'Detected when you send the bot a message. Needs im:message.p2p_msg:readonly; used for quoted replies.',
+  'check.urgent.label': 'Urgent permissions (in-app, SMS, phone)',
+  'check.urgent.hint': 'Only needed for urgent and phone levels. Cannot be checked without buzzing you.',
   'verify.cardTitle': 'Feishu Notify · setup check',
   'verify.cardBody':
     'This card checks your app setup.\n\n1. Tap **Verify** below (checks the card callback).\n2. Then send me any message, for example "hi" (checks message events).',
@@ -160,13 +240,78 @@ export const en = {
   'verify.callbackOk': 'Card callback works. Now send the bot any message.',
   'verify.sendFailed': 'Could not send the verification card.',
 
-  // Setup guide (worker)
+  // Step 4: settings
+  'guide.settings.title': 'Choose what to watch',
+  'guide.settings.desc':
+    'Pick the Orca bots whose Needs you items should reach you, and where scripts drop reminders. The recommended values are already filled in.',
+  'guide.settings.recommended': 'Recommended',
+
+  // Step 5: test
+  'guide.test.title': 'Send yourself a test reminder',
+  'guide.test.desc': 'Sends a normal card to your Feishu. Check your Feishu, then confirm here.',
+  'guide.test.send': 'Send test reminder',
+  'guide.test.sentAt': 'Sent at {time}. Did it arrive?',
+  'guide.test.gotIt': 'I got it',
+  'guide.test.notArrived': 'It didn\'t arrive',
+  'guide.test.confirmed': 'Delivery confirmed.',
+  'guide.test.troubleTitle': 'If nothing arrived:',
+  'guide.test.trouble1': 'Open the chat with the bot in Feishu (search for the app name); new chats can be hidden at first.',
+  'guide.test.trouble2': 'Make sure the published version\'s availability includes you.',
+  'guide.test.trouble3': 'Check the recipient open_id in Settings belongs to you in this app (open_ids differ per app).',
+  'guide.test.trouble4': 'See Records for the error message, then go Back to the checks.',
+  'guide.test.moreTests': 'Urgent and phone tests are in Settings → Test reminders.',
   'guide.testBody':
     'If you can read this, Feishu Notify can reach you. Go back to Orca and tap **I got it** in the setup guide.',
+
+  // Step 6: skill
+  'guide.skill.title': 'Teach your Orca bots (agent skill)',
+  'guide.skill.desc':
+    'The feishu-notify skill tells your bots\' agents when to send you a reminder and how (it writes to the outbox with bin/notify.ts).',
+  'guide.skill.rules':
+    'The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed, then saves your answers in ~/.feishu-notify/rules.md. Edit that file (or ask the agent) any time.',
+  'guide.skill.optional': 'Optional. Skip this step if you only use Needs you and your own scripts.',
+  'guide.skill.install': 'Install',
+  'guide.skill.update': 'Replace with this version',
+  'guide.skill.installed': 'Installed',
+  'guide.skill.different': 'A different copy is installed',
+  'guide.skill.missing': 'Not installed',
+  'guide.skill.noHome': 'Bot folder not found',
+  'guide.skill.installedOk': 'Skill installed for {bot}.',
+  'guide.skill.noBots': 'No Orca bots found. Create a bot in Orca, then refresh.',
+  'guide.skill.refresh': 'Refresh',
+  'guide.skill.how':
+    'Orca has no API that returns a bot\'s folder, so the plugin looks for it in ~/.orca/bots/*/bot.json. It writes only SKILL.md and rules.template.md, with the plugin folder filled in.',
+  'guide.skill.manualTitle': 'Install by hand',
+  'guide.skill.manual':
+    'Copy the folder below into your bot\'s home as skills/feishu-notify, then replace <plugin-dir> in SKILL.md with the plugin folder:',
+  'guide.skill.noSource': 'The skill files were not found next to the plugin, so it cannot be installed from here.',
   'skill.err.noBot': 'That bot is no longer listed by Orca. Refresh and try again.',
   'skill.err.noSource': 'The skill files were not found next to the plugin.',
   'skill.err.noHome': 'The bot\'s folder was not found. Use the manual steps below.',
   'skill.err.exists': 'A different copy of the skill is already installed. Choose "Replace with this version" to overwrite it.',
+
+  // Step 7: done
+  'guide.done.title': 'You\'re all set',
+  'guide.done.desc': 'Here is what was set up. Everything can be changed later in Settings.',
+  'guide.done.app': 'App',
+  'guide.done.recipient': 'Recipient',
+  'guide.done.connection': 'Long connection',
+  'guide.done.needsYou': 'Needs you',
+  'guide.done.needsYouOn': 'On · {bots}',
+  'guide.done.needsYouOff': 'Off',
+  'guide.done.outbox': 'Outbox',
+  'guide.done.test': 'Test reminder',
+  'guide.done.testOk': 'Received',
+  'guide.done.testNo': 'Not confirmed',
+  'guide.done.checks': 'Checks',
+  'guide.done.checksSummary': '{ok} of {total} OK',
+  'guide.done.finish': 'Go to Records',
+
+  // Settings: setup guide card
+  'setupGuide.title': 'Setup guide & checks',
+  'setupGuide.desc': 'Walk through app setup, permission checks, a test reminder and the agent skill again.',
+  'setupGuide.rerun': 'Run setup guide again',
+  'setupGuide.openChecks': 'Open checks',
 
   // Worker
   'worker.qrConnected': 'Feishu bot app connected via QR scan.',
@@ -220,8 +365,6 @@ export const en = {
   'card.waitingInput': 'This item is waiting for your input in Orca.',
   'card.quoteHint': 'You can also quote-reply this card with text.',
   'card.recommended': ' (recommended)',
-  'card.options': '**Options:**',
-  'card.context': '**Context:**',
   'card.repliedTitle': '✅ Replied: #{n} {title}',
   'card.repliedAnswer': '**✅ Replied:** {answer}',
   'card.repliedNote': 'Written back to Orca ({bot}); buttons removed.',
