@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, describe, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -294,6 +294,27 @@ describe('Feishu Notify worker', () => {
     await activeWorker.deactivate()
     activeWorker = undefined
     assert.equal(live().length, 0)
+  })
+
+  test('cleanup removes expired archives using the retentionDays setting', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-cleanup-'))
+    tempDirs.push(outboxDir)
+    await mkdir(join(outboxDir, 'sent'))
+    const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+    for (const name of ['sent/old.json', 'top-old.json']) {
+      await writeFile(join(outboxDir, name), '{}', 'utf8')
+      await utimes(join(outboxDir, name), old, old)
+    }
+    await writeFile(join(outboxDir, 'sent', 'fresh.json'), '{}', 'utf8')
+
+    setWorkerTestOverrides({ disableTimers: true })
+    activeWorker = await mountWorker(workerModule, {
+      host: mockHost({ settings: { outboxDir, retentionDays: 7 } })
+    })
+    const res = await activeWorker.request('outbox.cleanupNow')
+    assert.equal(res.deleted, 1)
+    assert.deepEqual(await readdir(join(outboxDir, 'sent')), ['fresh.json'])
+    assert.ok((await readdir(outboxDir)).includes('top-old.json'))
   })
 
   test('completes mocked QR start and stores app credentials + recipient open_id', async () => {

@@ -46,6 +46,15 @@
         "maximum": 600
       },
       {
+        "key": "retentionDays",
+        "title": "Keep sent/failed files (days)",
+        "description": "Files in the outbox's sent/ and failed/ folders older than this are deleted (checked at startup and once a day). Unsent reminders at the top level are never deleted. 0 disables cleanup.",
+        "type": "integer",
+        "default": 30,
+        "minimum": 0,
+        "maximum": 365
+      },
+      {
         "key": "needsYouEnabled",
         "title": "Auto-push Needs you items",
         "description": "Periodically poll an Orca bot for new Needs you items and send a normal Feishu reminder once per item.",

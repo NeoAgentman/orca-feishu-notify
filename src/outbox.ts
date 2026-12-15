@@ -1,6 +1,6 @@
 // Outbox folder scanner: validates *.json reminder files, dispatches them,
 // and moves processed files to sent/ or failed/ with error details.
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import type { DeliveryRecord, ReminderLevel, ReminderPayload } from './protocol'
@@ -83,7 +83,37 @@ export function validateReminderPayload(raw: unknown): PayloadValidationResult {
   }
 }
 
-async function moveFileSafely(srcPath: string, targetDir: string, nowFn: () => number): Promise<string> {
+export type RenameFn = (from: string, to: string) => Promise<void>
+
+// Windows can briefly refuse a rename while another process (writer, antivirus, indexer)
+// still has the file open. These errors are worth a short retry.
+const TRANSIENT_RENAME_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800]
+
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  renameFn: RenameFn = rename,
+  delaysMs: readonly number[] = RENAME_RETRY_DELAYS_MS
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await renameFn(from, to)
+      return
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code ?? ''
+      if (!TRANSIENT_RENAME_CODES.has(code) || attempt >= delaysMs.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]))
+    }
+  }
+}
+
+async function moveFileSafely(
+  srcPath: string,
+  targetDir: string,
+  nowFn: () => number,
+  renameFn?: RenameFn
+): Promise<string> {
   await mkdir(targetDir, { recursive: true })
   const originalName = basename(srcPath)
   let destPath = join(targetDir, originalName)
@@ -98,7 +128,14 @@ async function moveFileSafely(srcPath: string, targetDir: string, nowFn: () => n
     // Does not exist; safe to use original name
   }
 
-  await rename(srcPath, destPath)
+  await renameWithRetry(srcPath, destPath, renameFn)
+  // Stamp the archive time so retention cleanup counts from when the file was processed.
+  try {
+    const t = new Date()
+    await utimes(destPath, t, t)
+  } catch {
+    // Best effort only
+  }
   return destPath
 }
 
@@ -116,11 +153,21 @@ export interface OutboxScanOptions {
   parseGraceMs?: number
   /** First time (ms) each still-malformed file was seen; kept by the caller across scans. */
   pendingParse?: Map<string, number>
+  /**
+   * Files already dispatched whose move out of the outbox failed (for example a Windows file
+   * lock). Kept by the caller so a later scan only retries the move and never re-sends.
+   */
+  dispatched?: Map<string, 'sent' | 'failed'>
+  /** Test hook for the rename used to archive files. */
+  renameFn?: RenameFn
 }
 
 export interface OutboxScanResult {
   processed: number
-  /** Files left in place because they could not be parsed yet (still within the grace period). */
+  /**
+   * Files left in place to retry soon: not parseable yet (still within the grace period), or
+   * delivered but not yet archived.
+   */
   pending: number
 }
 
@@ -150,14 +197,33 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
   const pendingParse = options.pendingParse ?? new Map<string, number>()
   // Forget files that are no longer in the outbox (sent, removed, or renamed by someone else).
   const present = new Set(entries)
+  const dispatched = options.dispatched ?? new Map<string, 'sent' | 'failed'>()
   for (const name of [...pendingParse.keys()]) {
     if (!present.has(name)) pendingParse.delete(name)
+  }
+  for (const name of [...dispatched.keys()]) {
+    if (!present.has(name)) dispatched.delete(name)
   }
   let processed = 0
   let pending = 0
 
+  const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
   for (const filename of entries) {
     const filePath = join(dir, filename)
+    const earlier = dispatched.get(filename)
+    if (earlier) {
+      // Already delivered (or attempted) on a previous scan; only finish archiving it.
+      try {
+        await moveFileSafely(filePath, earlier === 'sent' ? sentDir : failedDir, nowFn, options.renameFn)
+        dispatched.delete(filename)
+        processed++
+      } catch (err) {
+        options.log?.(`Still cannot archive outbox file ${filename}: ${errorText(err)}`)
+        pending++
+      }
+      continue
+    }
     let rawText: string
     try {
       rawText = await readFile(filePath, 'utf8')
@@ -185,7 +251,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
       }
       pendingParse.delete(filename)
       const errorMsg = `Malformed JSON: ${err instanceof Error ? err.message : String(err)}`
-      const movedPath = await moveFileSafely(filePath, failedDir, nowFn)
+      const movedPath = await moveFileSafely(filePath, failedDir, nowFn, options.renameFn)
       await writeFile(
         `${movedPath}.error.json`,
         JSON.stringify({ file: filename, failedAt: new Date(nowFn()).toISOString(), error: errorMsg }, null, 2),
@@ -198,7 +264,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
 
     const validation = validateReminderPayload(parsed)
     if (!validation.ok) {
-      const movedPath = await moveFileSafely(filePath, failedDir, nowFn)
+      const movedPath = await moveFileSafely(filePath, failedDir, nowFn, options.renameFn)
       await writeFile(
         `${movedPath}.error.json`,
         JSON.stringify(
@@ -214,10 +280,21 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
     }
 
     const record = await options.dispatch(validation.payload, filename)
-    if (record.status === 'sent' || record.status === 'deduped') {
-      await moveFileSafely(filePath, sentDir, nowFn)
-    } else {
-      const movedPath = await moveFileSafely(filePath, failedDir, nowFn)
+    const delivered = record.status === 'sent' || record.status === 'deduped'
+    dispatched.set(filename, delivered ? 'sent' : 'failed')
+    let movedPath: string
+    try {
+      movedPath = await moveFileSafely(filePath, delivered ? sentDir : failedDir, nowFn, options.renameFn)
+      dispatched.delete(filename)
+    } catch (err) {
+      options.log?.(
+        `Cannot archive outbox file ${filename} after delivery; will retry the move without re-sending: ${errorText(err)}`
+      )
+      processed++
+      pending++
+      continue
+    }
+    if (!delivered) {
       await writeFile(
         `${movedPath}.error.json`,
         JSON.stringify(

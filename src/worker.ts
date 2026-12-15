@@ -20,6 +20,7 @@ import { FeishuWsClient, type WebSocketLike } from './feishu-ws'
 import { QrAuthManager, type FetchLike } from './qr-auth'
 import { DEFAULT_OUTBOX_DIR, expandHomeDir, scanOutboxOnce, type OutboxScanResult } from './outbox'
 import { OutboxWatcher, type WatchFn } from './outbox-watcher'
+import { cleanupOutboxArchives, normalizeRetentionDays } from './outbox-cleanup'
 import {
   buildNeedsYouCard,
   buildNeedsYouDedupeKey,
@@ -64,6 +65,7 @@ export interface WorkerTestOverrides {
 export const DEFAULT_SCAN_INTERVAL_SECONDS = 60
 /** A file that still fails JSON parsing after this long is moved to failed/. */
 const OUTBOX_PARSE_GRACE_MS = 10_000
+const CLEANUP_EVERY_MS = 24 * 60 * 60 * 1000
 
 let testOverrides: WorkerTestOverrides = {}
 let activeDeactivate: (() => Promise<void> | void) | null = null
@@ -91,7 +93,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   let outboxTimer: ReturnType<typeof setInterval> | null = null
   let needsYouTimer: ReturnType<typeof setInterval> | null = null
   const pendingParse = new Map<string, number>()
+  const dispatchedNotArchived = new Map<string, 'sent' | 'failed'>()
   let pendingParseDir = ''
+  let lastCleanupAt = 0
+  let cleanupRunning = false
   let needsYouPolling = false
   let needsYouLastError: string | undefined
   let availableBots: OrcaBotSummary[] = []
@@ -137,6 +142,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function readSettings(): Promise<{
     outboxDir: string
     scanIntervalSeconds: number
+    retentionDays: number
     needsYouEnabled: boolean
     needsYouBotName: string
     needsYouIntervalSeconds: number
@@ -151,6 +157,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       typeof all.scanIntervalSeconds === 'number' && all.scanIntervalSeconds >= 2
         ? Math.floor(all.scanIntervalSeconds)
         : DEFAULT_SCAN_INTERVAL_SECONDS
+    const retentionDays = normalizeRetentionDays(all.retentionDays)
     const needsYouEnabled = all.needsYouEnabled === true
     const needsYouBotName =
       typeof all.needsYouBotName === 'string' && all.needsYouBotName.trim()
@@ -165,6 +172,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return {
       outboxDir,
       scanIntervalSeconds,
+      retentionDays,
       needsYouEnabled,
       needsYouBotName,
       needsYouIntervalSeconds,
@@ -415,6 +423,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const resolvedDir = expandHomeDir(outboxDir)
     if (resolvedDir !== pendingParseDir) {
       pendingParse.clear()
+      dispatchedNotArchived.clear()
       pendingParseDir = resolvedDir
     }
     return scanOutboxOnce({
@@ -422,6 +431,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       nowFn,
       parseGraceMs: OUTBOX_PARSE_GRACE_MS,
       pendingParse,
+      dispatched: dispatchedNotArchived,
       log: (msg) => orca.log(msg),
       dispatch: async (payload) => dispatchReminder(payload, 'outbox'),
       onInvalidFile: async (filename, error) => {
@@ -452,6 +462,24 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function runOutboxScan(): Promise<OutboxScanResult> {
     return outboxWatcher.scanNow()
+  }
+
+  /** Deletes old files from sent/ and failed/; runs at most once a day unless forced. */
+  async function runCleanupIfDue(force = false): Promise<{ deleted: number }> {
+    if (disposed || cleanupRunning) return { deleted: 0 }
+    const now = nowFn()
+    if (!force && lastCleanupAt && now - lastCleanupAt < CLEANUP_EVERY_MS) return { deleted: 0 }
+    cleanupRunning = true
+    try {
+      const { outboxDir, retentionDays } = await readSettings()
+      lastCleanupAt = now
+      return await cleanupOutboxArchives({ outboxDir, retentionDays, nowFn, log: (msg) => orca.log(msg) })
+    } catch (err) {
+      orca.log(`[cleanup] Failed: ${err instanceof Error ? err.message : String(err)}`)
+      return { deleted: 0 }
+    } finally {
+      cleanupRunning = false
+    }
   }
 
   async function syncOutboxWatch(): Promise<void> {
@@ -568,7 +596,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     const settings = await readSettings()
     // Fallback scan: the file watch is the primary path. Each tick also rebuilds a dead watch.
     outboxTimer = setInterval(() => {
-      void outboxWatcher.ensureWatching().then(() => runOutboxScan())
+      void outboxWatcher
+        .ensureWatching()
+        .then(() => runOutboxScan())
+        .then(() => runCleanupIfDue())
     }, settings.scanIntervalSeconds * 1000)
     outboxTimer.unref?.()
 
@@ -700,6 +731,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('outbox.scanNow', async () => runOutboxScan())
 
+  orca.panels.handle('outbox.cleanupNow', async () => runCleanupIfDue(true))
+
   orca.panels.handle('panel.selectTab', async (input) => {
     const tab = input?.tab === 'settings' ? 'settings' : 'records'
     if (!disposed) {
@@ -722,7 +755,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       syncWsConnection(false),
       refreshAvailableBots(),
       syncOutboxWatch()
-    ]).then(() => runOutboxScan())
+    ]).then(async () => {
+      await runOutboxScan()
+      await runCleanupIfDue(true)
+    })
   } else if (enableOutboxWatch) {
     void syncOutboxWatch()
   }

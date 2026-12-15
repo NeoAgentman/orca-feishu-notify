@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, assert, describe, test } from 'orca/testing'
-import { scanOutboxOnce, validateReminderPayload } from './outbox'
+import { homedir } from 'node:os'
+import { expandHomeDir, renameWithRetry, scanOutboxOnce, validateReminderPayload } from './outbox'
 import type { DeliveryRecord, ReminderPayload } from './protocol'
 
 const execFileAsync = promisify(execFile)
@@ -201,5 +202,74 @@ describe('outbox scanner and CLI helper', () => {
     assert.deepEqual(invalid, ['empty.json'])
     assert.deepEqual((await readdir(join(dir, 'failed'))).sort(), ['empty.json', 'empty.json.error.json'])
     assert.equal(pendingParse.size, 0)
+  })
+
+  test('expands ~ with either slash style', () => {
+    assert.equal(expandHomeDir('~'), homedir())
+    assert.equal(expandHomeDir('~/a/b'), join(homedir(), 'a/b'))
+    assert.equal(expandHomeDir('~\\a\\b'), join(homedir(), 'a\\b'))
+    assert.ok(expandHomeDir('  ').startsWith(homedir()))
+  })
+
+  test('retries transient rename errors (Windows file locks) and gives up on others', async () => {
+    let calls = 0
+    await renameWithRetry('a', 'b', async () => {
+      calls++
+      if (calls < 3) throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+    }, [1, 1, 1])
+    assert.equal(calls, 3)
+
+    calls = 0
+    await assert.rejects(
+      renameWithRetry('a', 'b', async () => {
+        calls++
+        throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      }, [1, 1, 1])
+    )
+    assert.equal(calls, 1)
+
+    calls = 0
+    await assert.rejects(
+      renameWithRetry('a', 'b', async () => {
+        calls++
+        throw Object.assign(new Error('denied'), { code: 'EPERM' })
+      }, [1, 1])
+    )
+    assert.equal(calls, 3)
+  })
+
+  test('a delivered file that cannot be archived is not sent again on the next scan', async () => {
+    const dir = await makeTempDir()
+    await writeFile(join(dir, 'x.json'), JSON.stringify({ level: 'normal', title: 'X', body: 'b' }), 'utf8')
+    const dispatched = new Map<string, 'sent' | 'failed'>()
+    let sends = 0
+    let locked = true
+    const { rename } = await import('node:fs/promises')
+    const scan = () =>
+      scanOutboxOnce({
+        outboxDir: dir,
+        dispatched,
+        renameFn: async (from, to) => {
+          if (locked) throw Object.assign(new Error('nope'), { code: 'EXDEV' })
+          await rename(from, to)
+        },
+        dispatch: async (payload, filename): Promise<DeliveryRecord> => {
+          sends++
+          return { id: filename, timestamp: 0, level: payload.level, title: payload.title, source: 'outbox', status: 'sent' }
+        }
+      })
+
+    const first = await scan()
+    assert.equal(first.pending, 1)
+    assert.equal(sends, 1)
+    assert.ok((await readdir(dir)).includes('x.json'))
+    await scan()
+    assert.equal(sends, 1)
+    locked = false
+    const third = await scan()
+    assert.deepEqual(third, { processed: 1, pending: 0 })
+    assert.equal(sends, 1)
+    assert.deepEqual(await readdir(join(dir, 'sent')), ['x.json'])
+    assert.equal(dispatched.size, 0)
   })
 })

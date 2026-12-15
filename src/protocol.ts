@@ -143,6 +143,7 @@ declare module 'orca' {
     'ws.reconnect': { output: PluginStateSnapshot }
     'notify.test': { input: SendTestInput; output: SendTestOutput }
     'outbox.scanNow': { output: { processed: number; pending: number } }
+    'outbox.cleanupNow': { output: { deleted: number } }
     'panel.selectTab': { input: { tab: 'records' | 'settings' }; output: { ok: boolean } }
   }
 

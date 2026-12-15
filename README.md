@@ -51,13 +51,21 @@ orca plugin dev load /path/to/orca-feishu-notify --json
 ```
 
 ```sh
-./bin/notify.ts \
+node bin/notify.ts \
   --level urgent \
   --title "Server disk above 90%" \
   --body "Host **prod-1** is at 93% disk usage." \
   --from "Monitor" \
   --dedupe-key "disk-prod-1-2026-12-15"
 ```
+
+`bin/notify.ts` needs Node.js 22.18+ or 24+ (built-in TypeScript type stripping). On macOS/Linux you can also run `./bin/notify.ts` directly; on Windows there is no shebang support, so always use `node bin/notify.ts ...`. Use `--outbox <dir>` or the `FEISHU_NOTIFY_OUTBOX` environment variable when your outbox is not the default.
+
+**Writing reminders from any language.** The CLI is optional: any program can send a reminder by writing a JSON file in the format above into the outbox folder. To avoid the worker reading a half-written file, write it first under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still fail to parse after about 10 seconds are moved to `failed/`.
+
+**Delivery & archives.** The worker watches the outbox folder (top level only) and sends new files almost immediately; a periodic scan (default every 60 seconds) is only a fallback. Processed files are moved to `sent/` or `failed/` (with a `.error.json` sidecar explaining the error). Files in `sent/` and `failed/` older than the **Keep sent/failed files (days)** setting (default 30, range 1–365, `0` disables) are deleted at startup and once a day; unsent files at the top level are never deleted.
+
+**Windows.** Paths accept `~`, `~/` and `~\`. File watching uses a non-recursive `fs.watch`, which Windows supports. If Windows briefly locks a file (antivirus, indexer, writer still open), moving it is retried, and a reminder that was already delivered is never sent twice.
 
 ---
 
@@ -73,6 +81,10 @@ orca plugin dev load /path/to/orca-feishu-notify --json
   - 安全限制：仅认扫码人 `open_id`；按钮 `value` 不含答案文字，回调时重新 `item show` 校验事项状态、归属 Bot 在勾选列表内、且该 `ask` 仍未答；幂等防重复点击；写回 Orca 后原地将卡片更新为绿色「✅ 已回复」并移除按钮。
   - **已知限制**：长连接运行在本地 Orca Worker 中，**Orca 关闭期间无法接收飞书回复**；断线时自动指数退避重连（最长 60 秒）。
 - **本地发件箱与命令行（`bin/notify.ts`）**：把 `*.json` 提醒写入发件箱目录（默认 `~/.feishu-notify/outbox/`，可在设置中修改）。插件监听该目录，写入发件箱的提醒基本即时发出，定时扫描 60 秒兜底。
+  - 运行 CLI 需要 Node.js 22.18+ 或 24+。Windows 不支持 shebang，请用 `node bin/notify.ts ...` 调用（macOS/Linux 也可直接 `./bin/notify.ts`）。
+  - 任何语言都能发提醒：按上面的 JSON 格式往发件箱写文件即可。为避免读到写了一半的文件，先写成以 `.` 开头（或不以 `.json` 结尾）的临时文件，再在同一目录内改名为唯一的 `*.json`。约 10 秒后仍无法解析的文件会移入 `failed/`。
+  - 处理过的文件移入 `sent/` 或 `failed/`（附 `.error.json` 说明错误）。设置项「保留天数」（默认 30，可设 1–365，0 表示不清理）控制自动清理：启动时清理一次，之后每天一次，只删除 `sent/` 和 `failed/` 中超期的文件，发件箱顶层未发出的文件绝不删除。
+  - Windows：路径支持 `~`、`~/`、`~\`；文件监听使用非递归 `fs.watch`（Windows 支持）；文件被短暂占用（杀毒、索引、写入方未关闭）时会重试移动，已发出的提醒不会重复发送。
 - **现有应用手动补开配置（飞书开放平台）**：
   1. 权限管理：开启 `im:message.p2p_msg:readonly`（用于引用卡片文字回复）。
   2. 事件与回调：订阅方式选择「使用长连接接收事件（WebSocket）」，订阅事件 `im.message.receive_v1` 和回调 `card.action.trigger`。
