@@ -22,7 +22,10 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.cli.json",
     "typecheck:cli": "tsc -p tsconfig.cli.json",
     "test": "orca plugin test .",
-    "validate": "orca plugin validate . && orca plugin check ."
+    "validate": "orca plugin validate . && orca plugin check .",
+    "check:repo": "node scripts/check-repo.mjs",
+    "screenshots": "node scripts/screenshots/run.mjs",
+    "ci": "npm run check:repo && npm run typecheck:cli"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

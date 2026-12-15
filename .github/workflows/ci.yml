@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Repo checks and CLI typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Manifest/package versions, personal-data scan, matching zh/en message keys.
+      - run: npm run check:repo
+      # bin/notify.ts needs no Orca typings, so it can be type-checked here.
+      - run: npm run typecheck:cli
+      # The CLI runs on plain Node (type stripping); make sure it starts and validates input.
+      - run: node bin/notify.ts --help
+      # The plugin's own typecheck and tests need the Orca CLI (`orca plugin types`,
+      # `orca plugin test`), which is not available on CI runners. Run them locally;
+      # see CONTRIBUTING.md.
