@@ -10,4 +10,9 @@ describe('version', () => {
     assert.equal(manifest.version, PLUGIN_VERSION)
     assert.equal(pkg.version, PLUGIN_VERSION)
   })
+
+  test('has a CHANGELOG entry', async () => {
+    const changelog = await readFile(new URL('../../CHANGELOG.md', import.meta.url), 'utf8')
+    assert.ok(changelog.includes(`## [${PLUGIN_VERSION}]`))
+  })
 })
