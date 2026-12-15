@@ -1,0 +1,411 @@
+// Feishu / Lark Open API client for sending reminder cards and urgent/phone buzzes.
+import type { FeishuDomain, ReminderLevel, ReminderPayload } from '../shared/protocol'
+import type { FetchLike } from './qr-auth'
+import { defaultTranslate, type Translate } from '../i18n'
+
+export const OPEN_API_BASE_URLS: Record<FeishuDomain, string> = {
+  feishu: 'https://open.feishu.cn',
+  lark: 'https://open.larksuite.com'
+}
+
+export interface FeishuCredentials {
+  appId: string
+  appSecret: string
+  recipientOpenId: string
+  domain: FeishuDomain
+}
+
+export interface SendReminderResult {
+  status: 'sent' | 'partial' | 'failed'
+  messageId?: string
+  error?: string
+}
+
+interface CachedToken {
+  cacheKey: string
+  token: string
+  expiresAt: number
+}
+
+const LEVEL_HEADER_TEMPLATE: Record<ReminderLevel, 'blue' | 'orange' | 'red'> = {
+  normal: 'blue',
+  urgent: 'orange',
+  phone: 'red'
+}
+
+function levelBadge(level: ReminderLevel, t: Translate): string {
+  if (level === 'urgent') return t('client.badgeUrgent')
+  if (level === 'phone') return t('client.badgePhone')
+  return ''
+}
+
+export function maskAppId(appId: string): string {
+  const trimmed = appId.trim()
+  if (!trimmed) return ''
+  if (trimmed.length <= 10) return `${trimmed.slice(0, 4)}...`
+  return `${trimmed.slice(0, 8)}...${trimmed.slice(-4)}`
+}
+
+export function isValidHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export function buildReminderCard(
+  payload: ReminderPayload,
+  t: Translate = defaultTranslate
+): Record<string, unknown> {
+  const elements: Record<string, unknown>[] = [
+    {
+      tag: 'markdown',
+      content: payload.body || t('client.noDetails')
+    }
+  ]
+
+  if (payload.url && isValidHttpUrl(payload.url)) {
+    elements.push({
+      tag: 'action',
+      actions: [
+        {
+          tag: 'button',
+          text: {
+            tag: 'plain_text',
+            content: t('client.openLink')
+          },
+          type: 'primary',
+          url: payload.url
+        }
+      ]
+    })
+  }
+
+  if (payload.from && payload.from.trim()) {
+    elements.push({
+      tag: 'note',
+      elements: [
+        {
+          tag: 'plain_text',
+          content: t('client.fromNote', { from: payload.from.trim() })
+        }
+      ]
+    })
+  }
+
+  return {
+    config: {
+      wide_screen_mode: true
+    },
+    header: {
+      template: LEVEL_HEADER_TEMPLATE[payload.level],
+      title: {
+        tag: 'plain_text',
+        content: `${levelBadge(payload.level, t)}${payload.title}`
+      }
+    },
+    elements
+  }
+}
+
+export class FeishuClient {
+  private readonly fetchFn: FetchLike
+  private readonly nowFn: () => number
+  private cachedToken: CachedToken | null = null
+
+  private readonly t: () => Translate
+
+  constructor(options: { fetchFn?: FetchLike; nowFn?: () => number; getTranslate?: () => Translate } = {}) {
+    this.fetchFn = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
+    this.nowFn = options.nowFn ?? Date.now
+    this.t = options.getTranslate ?? (() => defaultTranslate)
+  }
+
+  clearTokenCache(): void {
+    this.cachedToken = null
+  }
+
+  async getTenantAccessToken(creds: FeishuCredentials): Promise<string> {
+    const cacheKey = `${creds.domain}:${creds.appId}`
+    const now = this.nowFn()
+    if (
+      this.cachedToken &&
+      this.cachedToken.cacheKey === cacheKey &&
+      this.cachedToken.expiresAt > now + 5 * 60 * 1000
+    ) {
+      return this.cachedToken.token
+    }
+
+    const baseUrl = OPEN_API_BASE_URLS[creds.domain]
+    const resp = await this.fetchFn(
+      `${baseUrl}/open-apis/auth/v3/tenant_access_token/internal`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({
+          app_id: creds.appId,
+          app_secret: creds.appSecret
+        })
+      }
+    )
+    const data = await parseJsonResponse(resp, 'tenant_access_token')
+    const code = typeof data.code === 'number' ? data.code : -1
+    const token = typeof data.tenant_access_token === 'string' ? data.tenant_access_token : ''
+    if (code !== 0 || !token) {
+      const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+      throw new Error(this.t()('client.tokenFailed', { code, msg }))
+    }
+
+    const expireSec = typeof data.expire === 'number' && data.expire > 0 ? data.expire : 7200
+    this.cachedToken = {
+      cacheKey,
+      token,
+      expiresAt: now + expireSec * 1000
+    }
+    return token
+  }
+
+  async sendCard(
+    creds: FeishuCredentials,
+    card: Record<string, unknown>
+  ): Promise<SendReminderResult> {
+    let token: string
+    try {
+      token = await this.getTenantAccessToken(creds)
+    } catch (err) {
+      return {
+        status: 'failed',
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+
+    const baseUrl = OPEN_API_BASE_URLS[creds.domain]
+    try {
+      const resp = await this.fetchFn(
+        `${baseUrl}/open-apis/im/v1/messages?receive_id_type=open_id`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify({
+            receive_id: creds.recipientOpenId,
+            msg_type: 'interactive',
+            content: JSON.stringify(card)
+          })
+        }
+      )
+      const data = await parseJsonResponse(resp, 'send card')
+      const code = typeof data.code === 'number' ? data.code : -1
+      const inner =
+        data.data && typeof data.data === 'object'
+          ? (data.data as Record<string, unknown>)
+          : undefined
+      const id = typeof inner?.message_id === 'string' ? inner.message_id : ''
+      if (code !== 0 || !id) {
+        const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+        return {
+          status: 'failed',
+          error: this.t()('client.sendFailedCode', { code, msg })
+        }
+      }
+      return { status: 'sent', messageId: id }
+    } catch (err) {
+      return {
+        status: 'failed',
+        error: this.t()('client.sendFailed', { msg: err instanceof Error ? err.message : String(err) })
+      }
+    }
+  }
+
+  /**
+   * Reads the app's bot info (GET /open-apis/bot/v3/info). Succeeds only when the bot
+   * capability is enabled; `activate_status` 2 means the bot is active.
+   */
+  async getBotInfo(creds: FeishuCredentials): Promise<{ ok: boolean; appName?: string; error?: string }> {
+    try {
+      const token = await this.getTenantAccessToken(creds)
+      const resp = await this.fetchFn(`${OPEN_API_BASE_URLS[creds.domain]}/open-apis/bot/v3/info`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      const data = await parseJsonResponse(resp, 'bot info')
+      const code = typeof data.code === 'number' ? data.code : -1
+      const bot = data.bot && typeof data.bot === 'object' ? (data.bot as Record<string, unknown>) : undefined
+      if (code !== 0 || !bot) {
+        const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+        return { ok: false, error: this.t()('client.botInfoFailed', { code, msg }) }
+      }
+      const status = typeof bot.activate_status === 'number' ? bot.activate_status : undefined
+      const appName = typeof bot.app_name === 'string' ? bot.app_name : undefined
+      if (status !== undefined && status !== 2) {
+        return { ok: false, error: this.t()('client.botInactive', { status }) }
+      }
+      return { ok: true, ...(appName ? { appName } : {}) }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  async updateCard(
+    creds: FeishuCredentials,
+    messageId: string,
+    card: Record<string, unknown>
+  ): Promise<{ ok: boolean; error?: string }> {
+    let token: string
+    try {
+      token = await this.getTenantAccessToken(creds)
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+
+    const baseUrl = OPEN_API_BASE_URLS[creds.domain]
+    try {
+      const resp = await this.fetchFn(
+        `${baseUrl}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify({
+            content: JSON.stringify(card)
+          })
+        }
+      )
+      const data = await parseJsonResponse(resp, 'update card')
+      const code = typeof data.code === 'number' ? data.code : -1
+      if (code !== 0) {
+        const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+        return { ok: false, error: this.t()('client.updateFailedCode', { code, msg }) }
+      }
+      return { ok: true }
+    } catch (err) {
+      return {
+        ok: false,
+        error: this.t()('client.updateFailed', { msg: err instanceof Error ? err.message : String(err) })
+      }
+    }
+  }
+
+  async sendReminder(
+    creds: FeishuCredentials,
+    payload: ReminderPayload
+  ): Promise<SendReminderResult> {
+    let token: string
+    try {
+      token = await this.getTenantAccessToken(creds)
+    } catch (err) {
+      return {
+        status: 'failed',
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+
+    const baseUrl = OPEN_API_BASE_URLS[creds.domain]
+    const card = buildReminderCard(payload, this.t())
+
+    let messageId: string
+    try {
+      const resp = await this.fetchFn(
+        `${baseUrl}/open-apis/im/v1/messages?receive_id_type=open_id`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify({
+            receive_id: creds.recipientOpenId,
+            msg_type: 'interactive',
+            content: JSON.stringify(card)
+          })
+        }
+      )
+      const data = await parseJsonResponse(resp, 'send message')
+      const code = typeof data.code === 'number' ? data.code : -1
+      const inner =
+        data.data && typeof data.data === 'object'
+          ? (data.data as Record<string, unknown>)
+          : undefined
+      const id = typeof inner?.message_id === 'string' ? inner.message_id : ''
+      if (code !== 0 || !id) {
+        const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+        return {
+          status: 'failed',
+          error: this.t()('client.sendFailedCode', { code, msg })
+        }
+      }
+      messageId = id
+    } catch (err) {
+      return {
+        status: 'failed',
+        error: this.t()('client.sendFailed', { msg: err instanceof Error ? err.message : String(err) })
+      }
+    }
+
+    if (payload.level === 'normal') {
+      return { status: 'sent', messageId }
+    }
+
+    // Never retry urgent/phone buzzes on failure to avoid burning enterprise quota.
+    const urgentEndpoint = payload.level === 'phone' ? 'urgent_phone' : 'urgent_app'
+    try {
+      const resp = await this.fetchFn(
+        `${baseUrl}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/${urgentEndpoint}?user_id_type=open_id`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json; charset=utf-8'
+          },
+          body: JSON.stringify({
+            user_id_list: [creds.recipientOpenId]
+          })
+        }
+      )
+      const data = await parseJsonResponse(resp, urgentEndpoint)
+      const code = typeof data.code === 'number' ? data.code : -1
+      if (code !== 0) {
+        const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+        return {
+          status: 'partial',
+          messageId,
+          error: this.t()('client.urgentFailedCode', { endpoint: urgentEndpoint, code, msg })
+        }
+      }
+      return { status: 'sent', messageId }
+    } catch (err) {
+      return {
+        status: 'partial',
+        messageId,
+        error: this.t()('client.urgentFailed', {
+          endpoint: urgentEndpoint,
+          msg: err instanceof Error ? err.message : String(err)
+        })
+      }
+    }
+  }
+}
+
+async function parseJsonResponse(
+  resp: { ok: boolean; status: number; text(): Promise<string> },
+  label: string
+): Promise<Record<string, unknown>> {
+  const text = await resp.text()
+  if (!text) {
+    throw new Error(`${label} returned empty response (HTTP ${resp.status})`)
+  }
+  try {
+    return JSON.parse(text) as Record<string, unknown>
+  } catch {
+    throw new Error(`${label} returned invalid JSON (HTTP ${resp.status})`)
+  }
+}

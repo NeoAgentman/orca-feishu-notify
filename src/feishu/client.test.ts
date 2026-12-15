@@ -1,0 +1,137 @@
+import { assert, describe, test } from 'orca/testing'
+import { FeishuClient, buildReminderCard, maskAppId, type FeishuCredentials } from './client'
+import type { FetchLike } from './qr-auth'
+
+function jsonResp(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(body)
+  }
+}
+
+const CREDS: FeishuCredentials = {
+  appId: 'cli_a1b2c3d4e5f6',
+  appSecret: 'sec_top_secret_value',
+  recipientOpenId: 'ou_1234567890',
+  domain: 'feishu'
+}
+
+describe('FeishuClient', () => {
+  test('masks appId safely', () => {
+    assert.equal(maskAppId('cli_a1b2c3d4e5f6'), 'cli_a1b2...e5f6')
+    assert.equal(maskAppId('short'), 'shor...')
+    assert.equal(maskAppId(''), '')
+  })
+
+  test('builds interactive card with optional URL button', () => {
+    const card = buildReminderCard({
+      level: 'urgent',
+      title: 'Deploy Alert',
+      body: 'Build **#42** needs review.',
+      url: 'https://example.com/42'
+    })
+    const header = card.header as { template: string; title: { content: string } }
+    assert.equal(header.template, 'orange')
+    assert.equal(header.title.content, '[URGENT] Deploy Alert')
+    const elements = card.elements as Array<{ tag: string }>
+    assert.equal(elements.length, 2)
+    assert.equal(elements[0].tag, 'markdown')
+    assert.equal(elements[1].tag, 'action')
+  })
+
+  test('sends normal card and caches tenant_access_token', async () => {
+    const calls: Array<{ url: string; method: string }> = []
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      calls.push({ url, method: init?.method ?? 'GET' })
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 't-abc', expire: 7200 })
+      }
+      if (url.includes('/open-apis/im/v1/messages')) {
+        return jsonResp({ code: 0, data: { message_id: 'om_001' } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    const client = new FeishuClient({ fetchFn, nowFn: () => 1_000_000 })
+    const r1 = await client.sendReminder(CREDS, { level: 'normal', title: 'One', body: 'Hello' })
+    const r2 = await client.sendReminder(CREDS, { level: 'normal', title: 'Two', body: 'Again' })
+
+    assert.equal(r1.status, 'sent')
+    assert.equal(r1.messageId, 'om_001')
+    assert.equal(r2.status, 'sent')
+    // 1 token request + 2 message sends (token cached)
+    assert.equal(calls.length, 3)
+  })
+
+  test('sends urgent_app and urgent_phone on Lark domain', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = []
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      calls.push({ url, method: init?.method ?? 'GET', body: String(init?.body ?? '') })
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 't-lark', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        return jsonResp({ code: 0, data: { message_id: 'om_lark_1' } })
+      }
+      if (url.includes('/urgent_app') || url.includes('/urgent_phone')) {
+        return jsonResp({ code: 0, data: { invalid_user_id_list: [] } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    const larkCreds: FeishuCredentials = { ...CREDS, domain: 'lark' }
+    const client = new FeishuClient({ fetchFn })
+
+    const rUrgent = await client.sendReminder(larkCreds, {
+      level: 'urgent',
+      title: 'Urgent',
+      body: 'Check now'
+    })
+    assert.equal(rUrgent.status, 'sent')
+    assert.ok(calls.some((c) => c.url.startsWith('https://open.larksuite.com/') && c.url.includes('/urgent_app')))
+
+    const rPhone = await client.sendReminder(larkCreds, {
+      level: 'phone',
+      title: 'Phone',
+      body: 'Call now'
+    })
+    assert.equal(rPhone.status, 'sent')
+    const phoneCall = calls.find((c) => c.url.includes('/urgent_phone'))
+    assert.ok(phoneCall)
+    assert.equal(phoneCall.method, 'PATCH')
+    assert.deepEqual(JSON.parse(phoneCall.body ?? '{}'), { user_id_list: [CREDS.recipientOpenId] })
+  })
+
+  test('returns partial without retrying when urgent_phone fails (quota/permission)', async () => {
+    let phoneAttempts = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 't-abc', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        return jsonResp({ code: 0, data: { message_id: 'om_card_sent' } })
+      }
+      if (url.includes('/urgent_phone')) {
+        phoneAttempts++
+        return jsonResp({ code: 230025, msg: 'phone urgent quota exhausted' }, 400)
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    const client = new FeishuClient({ fetchFn })
+    const res = await client.sendReminder(CREDS, {
+      level: 'phone',
+      title: 'Critical',
+      body: 'Production down'
+    })
+
+    assert.equal(res.status, 'partial')
+    assert.equal(res.messageId, 'om_card_sent')
+    assert.match(res.error ?? '', /urgent_phone failed.*230025/)
+    assert.equal(phoneAttempts, 1)
+  })
+})

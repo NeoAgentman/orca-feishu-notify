@@ -1,0 +1,257 @@
+// Talks to the local `orca` CLI for Needs you: lists bots and Needs you items, reads an item's
+// unanswered asks, and writes an answer back (`orca orchestration send --type handoff`).
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import type { OrcaBotSummary } from '../shared/protocol'
+
+const execFileAsync = promisify(execFile)
+
+/**
+ * Button payload kind on Needs you cards. Persisted inside cards already sent to Feishu, so it
+ * must never be renamed or old cards stop working.
+ */
+export const CARD_ACTION_KIND = 'feishu_notify_answer'
+
+export interface OrcaBotItem {
+  uid: string
+  number?: number
+  title: string
+  description?: string | null
+  status: string
+  owner?: { botId?: string; name?: string } | null
+  chat?: { id?: string; kind?: string; title?: string } | null
+  question?: unknown
+}
+
+export interface OrcaAskOption {
+  label: string
+  detail?: string
+}
+
+export interface OrcaPendingAsk {
+  askEventId: string
+  context: string
+  prompt: string
+  options: OrcaAskOption[]
+  recommended: number | null
+}
+
+export interface OrcaItemDetail {
+  item: OrcaBotItem
+  pendingAsks: OrcaPendingAsk[]
+}
+
+export type ExecOrcaFn = (args: readonly string[]) => Promise<string>
+
+export async function defaultExecOrca(args: readonly string[]): Promise<string> {
+  const { stdout } = await execFileAsync('orca', [...args], {
+    timeout: 15_000,
+    maxBuffer: 2 * 1024 * 1024
+  })
+  return stdout
+}
+
+export function normalizeItemStatus(status: string | null | undefined): string {
+  return (status ?? '').trim().toLowerCase().replace(/-/g, '_')
+}
+
+export function isNeedsYouStatus(status: string | null | undefined): boolean {
+  return normalizeItemStatus(status) === 'needs_you'
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+}
+
+function parseAskEvent(ev: Record<string, unknown>): OrcaPendingAsk | null {
+  const id = typeof ev.id === 'string' ? ev.id.trim() : ''
+  if (!id || !isRecord(ev.data) || !isRecord(ev.data.ask)) return null
+  const ask = ev.data.ask
+  const questions = Array.isArray(ask.questions)
+    ? ask.questions.filter((q): q is Record<string, unknown> => isRecord(q))
+    : []
+  const firstQ = questions[0]
+  if (!firstQ) return null
+
+  const prompt = typeof firstQ.prompt === 'string' ? firstQ.prompt.trim() : ''
+  const options: OrcaAskOption[] = Array.isArray(firstQ.options)
+    ? firstQ.options.flatMap((raw) => {
+        if (!isRecord(raw)) return []
+        const label = typeof raw.label === 'string' ? raw.label.trim() : ''
+        if (!label) return []
+        const detail = typeof raw.detail === 'string' ? raw.detail.trim() : ''
+        return [{ label, ...(detail ? { detail } : {}) }]
+      })
+    : []
+
+  const recRaw = typeof firstQ.recommended === 'number' ? firstQ.recommended : null
+  const recommended =
+    recRaw !== null && Number.isInteger(recRaw) && recRaw >= 0 && recRaw < options.length
+      ? recRaw
+      : null
+
+  return {
+    askEventId: id,
+    context: typeof ask.context === 'string' ? ask.context.trim() : '',
+    prompt,
+    options,
+    recommended
+  }
+}
+
+/**
+ * Extracts ALL unanswered `ask` events from `orca bot item show <n> --json` in chronological order.
+ * An ask is considered answered when a later event has `data.answers === askEventId`.
+ */
+export function extractPendingAsks(events: unknown): OrcaPendingAsk[] {
+  if (!Array.isArray(events)) return []
+  const answered = new Set<string>()
+  for (const raw of events) {
+    if (!isRecord(raw) || !isRecord(raw.data)) continue
+    if (typeof raw.data.answers === 'string' && raw.data.answers.trim()) {
+      answered.add(raw.data.answers.trim())
+    }
+  }
+  const pending: OrcaPendingAsk[] = []
+  for (const raw of events) {
+    if (!isRecord(raw)) continue
+    const ask = parseAskEvent(raw)
+    if (ask && !answered.has(ask.askEventId)) {
+      pending.push(ask)
+    }
+  }
+  return pending
+}
+
+export async function fetchOrcaBots(
+  execOrca: ExecOrcaFn = defaultExecOrca
+): Promise<OrcaBotSummary[]> {
+  const stdout = await execOrca(['bot', 'list', '--json'])
+  const parsed = JSON.parse(stdout) as {
+    ok?: boolean
+    error?: { message?: string; code?: string }
+    result?: { bots?: unknown[] }
+  }
+  if (!parsed.ok) {
+    throw new Error(parsed.error?.message || parsed.error?.code || 'orca bot list failed')
+  }
+  const bots = parsed.result?.bots
+  if (!Array.isArray(bots)) return []
+  return bots.flatMap((raw) => {
+    if (!isRecord(raw)) return []
+    const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+    const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+    if (!id || !name) return []
+    const agent = typeof raw.agent === 'string' && raw.agent.trim() ? raw.agent.trim() : undefined
+    const paused = typeof raw.paused === 'boolean' ? raw.paused : undefined
+    return [{ id, name, ...(agent ? { agent } : {}), ...(paused !== undefined ? { paused } : {}) }]
+  })
+}
+
+export async function fetchNeedsYouItems(
+  botName: string,
+  execOrca: ExecOrcaFn = defaultExecOrca
+): Promise<OrcaBotItem[]> {
+  const stdout = await execOrca([
+    'bot',
+    'item',
+    'list',
+    '--bot',
+    botName,
+    '--status',
+    'needs_you',
+    '--json'
+  ])
+  const parsed = JSON.parse(stdout) as {
+    ok?: boolean
+    error?: { message?: string; code?: string }
+    result?: { items?: unknown[] }
+  }
+  if (!parsed.ok) {
+    throw new Error(parsed.error?.message || parsed.error?.code || 'orca bot item list failed')
+  }
+  const items = parsed.result?.items
+  if (!Array.isArray(items)) return []
+  return items.filter(
+    (item): item is OrcaBotItem =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as OrcaBotItem).uid === 'string' &&
+      typeof (item as OrcaBotItem).title === 'string'
+  )
+}
+
+export async function fetchItemDetail(
+  itemNumber: number,
+  execOrca: ExecOrcaFn = defaultExecOrca
+): Promise<OrcaItemDetail | null> {
+  if (!Number.isInteger(itemNumber) || itemNumber <= 0) return null
+  const stdout = await execOrca(['bot', 'item', 'show', String(itemNumber), '--json'])
+  const parsed = JSON.parse(stdout) as {
+    ok?: boolean
+    error?: { message?: string; code?: string }
+    result?: { item?: unknown; events?: unknown }
+  }
+  if (!parsed.ok) {
+    throw new Error(parsed.error?.message || parsed.error?.code || `orca bot item show ${itemNumber} failed`)
+  }
+  if (!isRecord(parsed.result) || !isRecord(parsed.result.item)) return null
+  const item = parsed.result.item as unknown as OrcaBotItem
+  return {
+    item,
+    pendingAsks: extractPendingAsks(parsed.result.events)
+  }
+}
+
+export async function sendItemAnswerToOrca(
+  params: {
+    botName: string
+    chatId?: string
+    itemNumber: number
+    title: string
+    prompt?: string
+    askEventId?: string
+    answer: string
+  },
+  execOrca: ExecOrcaFn = defaultExecOrca
+): Promise<void> {
+  const bodyLines = [
+    `事项 #${params.itemNumber}「${params.title}」`,
+    params.prompt ? `问题：${params.prompt}` : '',
+    `答复：${params.answer}`,
+    params.askEventId ? `askEventId：${params.askEventId}` : '',
+    `这是 Owner 从飞书回复的 Needs you 事项答复，请作为本人对事项 #${params.itemNumber} 的回答记录并继续推进。`
+  ].filter(Boolean)
+
+  const bodyFile = join(tmpdir(), `feishu-notify-reply-${process.pid}-${randomUUID()}.txt`)
+  await writeFile(bodyFile, bodyLines.join('\n'), { encoding: 'utf8', mode: 0o600 })
+  try {
+    const stdout = await execOrca([
+      'orchestration',
+      'send',
+      '--to',
+      `bot:${params.botName}`,
+      '--chat',
+      params.chatId || 'new',
+      '--type',
+      'handoff',
+      '--subject',
+      `Owner answered item #${params.itemNumber}`,
+      '--from',
+      'plugin:feishu-notify',
+      '--body-file',
+      bodyFile,
+      '--json'
+    ])
+    const parsed = JSON.parse(stdout) as { ok?: boolean; error?: { message?: string; code?: string } }
+    if (parsed.ok === false) {
+      throw new Error(parsed.error?.message || parsed.error?.code || 'orca orchestration send failed')
+    }
+  } finally {
+    await unlink(bodyFile).catch(() => {})
+  }
+}

@@ -1,0 +1,163 @@
+// Panel -> worker request handlers (see `PluginRequests` in shared/protocol.ts).
+import type { FeishuClient } from '../feishu/client'
+import type { QrAuthManager } from '../feishu/qr-auth'
+import { normalizeLanguageSetting } from '../i18n'
+import type { NeedsYouPoller } from '../needs-you/poller'
+import type { OutboxService } from '../outbox/service'
+import type {
+  FeishuDomain,
+  ManualConfigInput,
+  OutboxSettingsInput,
+  PluginStateSnapshot,
+  ReminderLevel,
+  SendTestInput,
+  SendTestOutput
+} from '../shared/protocol'
+import { SECRET_KEYS, STORAGE_KEYS, normalizeBotList } from '../store/store'
+import type { WorkerContext } from './context'
+import type { DeliveryService } from './deliveries'
+
+export type WorkerServices = {
+  ctx: WorkerContext
+  buildSnapshot: () => Promise<PluginStateSnapshot>
+  feishu: FeishuClient
+  deliveries: DeliveryService
+  outbox: OutboxService
+  poller: NeedsYouPoller
+  qrManager: QrAuthManager
+  disableTimers: boolean
+  uiLocaleKey: string
+  refreshLang: () => Promise<unknown>
+  refreshTimers: () => Promise<void>
+  refreshAvailableBots: () => Promise<void>
+  syncWsConnection: (forceRestart?: boolean) => Promise<void>
+  stopWs: () => void
+}
+
+function asDomain(value: unknown): FeishuDomain {
+  return value === 'lark' ? 'lark' : 'feishu'
+}
+
+function trimmed(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export function registerPanelHandlers(s: WorkerServices): void {
+  const { ctx } = s
+  const { orca } = ctx
+  const handle = orca.panels.handle.bind(orca.panels)
+
+  handle('state.get', async () => s.buildSnapshot())
+
+  // App setup: QR registration and manual credentials
+  handle('qr.start', async (input) => s.qrManager.start(asDomain(input?.domain)))
+  handle('qr.cancel', async () => s.qrManager.cancel())
+
+  handle('config.saveManual', async (input: ManualConfigInput) => {
+    const appId = trimmed(input?.appId)
+    const appSecretInput = trimmed(input?.appSecret)
+    const recipientOpenId = trimmed(input?.recipientOpenId)
+    await s.refreshLang()
+    const t = ctx.t()
+    if (!appId) throw new Error(t('worker.appIdRequired'))
+    if (!recipientOpenId) throw new Error(t('worker.openIdRequired'))
+    const existingSecret = (await orca.secrets.get(SECRET_KEYS.appSecret)) ?? ''
+    if (!appSecretInput && !existingSecret) throw new Error(t('worker.secretRequired'))
+
+    await orca.secrets.set(SECRET_KEYS.appId, appId)
+    if (appSecretInput) await orca.secrets.set(SECRET_KEYS.appSecret, appSecretInput)
+    await orca.storage.set(STORAGE_KEYS.config, { domain: asDomain(input?.domain), recipientOpenId })
+    s.feishu.clearTokenCache()
+    await s.syncWsConnection(true)
+    return ctx.broadcast()
+  })
+
+  handle('config.clear', async () => {
+    s.qrManager.cancel()
+    s.stopWs()
+    await orca.secrets.delete(SECRET_KEYS.appId)
+    await orca.secrets.delete(SECRET_KEYS.appSecret)
+    await orca.storage.set(STORAGE_KEYS.config, { domain: 'feishu', recipientOpenId: '' })
+    s.feishu.clearTokenCache()
+    return ctx.broadcast()
+  })
+
+  // Needs you and replies
+  handle('settings.setNeedsYou', async (input) => {
+    const enabled = Boolean(input?.enabled)
+    await orca.settings.set('needsYouEnabled', enabled)
+    s.poller.lastError = undefined
+    await s.refreshTimers()
+    if (enabled && !s.disableTimers) void s.poller.poll()
+    return ctx.broadcast()
+  })
+
+  handle('settings.setSelectedBots', async (input) => {
+    await orca.storage.set(STORAGE_KEYS.selectedBots, normalizeBotList(input?.bots))
+    return ctx.broadcast()
+  })
+
+  handle('bots.refresh', async () => {
+    await s.refreshAvailableBots()
+    return ctx.broadcast()
+  })
+
+  handle('settings.setReplyEnabled', async (input) => {
+    await orca.settings.set('replyEnabled', Boolean(input?.enabled))
+    await s.syncWsConnection(false)
+    return ctx.broadcast()
+  })
+
+  handle('ws.reconnect', async () => {
+    await s.syncWsConnection(true)
+    return ctx.broadcast()
+  })
+
+  // Outbox
+  handle('settings.saveOutbox', async (input: OutboxSettingsInput) => {
+    await s.refreshLang()
+    const result = await s.outbox.saveSettings(input ?? {})
+    return { state: await ctx.broadcast(), ...result }
+  })
+  handle('outbox.scanNow', async () => s.outbox.scanNow())
+  handle('outbox.cleanupNow', async () => s.outbox.runCleanupIfDue(true))
+
+  // Test reminders
+  handle('notify.test', async (input: SendTestInput): Promise<SendTestOutput> => {
+    const level: ReminderLevel = input?.level === 'urgent' || input?.level === 'phone' ? input.level : 'normal'
+    await s.refreshLang()
+    const t = ctx.t()
+    if (level === 'phone' && input?.confirmed !== true) throw new Error(t('worker.phoneConfirm'))
+    const record = await s.deliveries.dispatchReminder(
+      {
+        level,
+        title: t(`worker.testTitle.${level}`),
+        body: t('worker.testBody', { time: new Date(ctx.nowFn()).toISOString(), level })
+      },
+      'panel'
+    )
+    return { record }
+  })
+
+  // Language
+  handle('settings.setLanguage', async (input) => {
+    await orca.settings.set('language', normalizeLanguageSetting(input?.language))
+    return ctx.broadcast()
+  })
+
+  // The panel reports Orca's UI language so `auto` can follow it (the worker cannot read it).
+  handle('ui.reportLocale', async (input) => {
+    const locale = trimmed(input?.locale).slice(0, 35)
+    if (locale && locale !== (await orca.storage.get(s.uiLocaleKey))) {
+      await orca.storage.set(s.uiLocaleKey, locale)
+    }
+    return ctx.broadcast()
+  })
+
+  // Switches the open panel's tab (used by `orca plugin dev request` for screenshots).
+  handle('panel.selectTab', async (input) => {
+    const tab = input?.tab === 'settings' ? 'settings' : 'records'
+    if (!ctx.isDisposed()) orca.panels.post('panel.tab', { tab })
+    return { ok: true }
+  })
+}

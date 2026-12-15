@@ -1,0 +1,17 @@
+{
+  // The standalone CLI (bin/notify.ts) and repo scripts. Needs no Orca typings, so CI can check it.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["bin"]
+}

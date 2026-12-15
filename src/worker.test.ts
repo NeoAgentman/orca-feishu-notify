@@ -2,12 +2,12 @@ import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, describe, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
-import type { FetchLike } from './qr-auth'
+import type { FetchLike } from './feishu/qr-auth'
 import * as workerModule from './worker'
 import { resetWorkerTestOverrides, setWorkerTestOverrides } from './worker'
-import { buildTestRequestInput } from './panel-requests'
-import { SECRET_KEYS } from './store'
-import type { WatchFn } from './outbox-watcher'
+import { buildTestRequestInput } from './panel/requests'
+import { SECRET_KEYS } from './store/store'
+import type { WatchFn } from './outbox/watcher'
 
 function jsonResp(body: unknown, status = 200) {
   return {
@@ -285,9 +285,9 @@ describe('Feishu Notify worker', () => {
     await waitFor(async () => (await readdir(join(dirA, 'sent')).catch((): string[] => [])).includes('a.json'))
     assert.equal(sendCount, 1)
 
-    await activeWorker.request('settings.setOutboxDir', { outboxDir: dirB })
-    await activeWorker.request('settings.setOutboxDir', { outboxDir: dirA })
-    await activeWorker.request('settings.setOutboxDir', { outboxDir: dirB })
+    await activeWorker.request('settings.saveOutbox', { outboxDir: dirB })
+    await activeWorker.request('settings.saveOutbox', { outboxDir: dirA })
+    await activeWorker.request('settings.saveOutbox', { outboxDir: dirB })
     await waitFor(() => live().length === 1 && live()[0]!.dir === dirB)
     assert.equal(live().length, 1)
 
@@ -436,7 +436,7 @@ describe('Feishu Notify worker', () => {
 
     const zh = await activeWorker.request('settings.setLanguage', { language: 'zh' })
     assert.equal(zh.lang, 'zh')
-    await assert.rejects(activeWorker.request('settings.setOutboxDir', { outboxDir: '  ' }), /发件箱目录不能为空/)
+    await assert.rejects(activeWorker.request('settings.saveOutbox', { outboxDir: '  ' }), /发件箱目录不能为空/)
   })
 
   test('completes mocked QR start and stores app credentials + recipient open_id', async () => {
@@ -487,7 +487,7 @@ describe('Feishu Notify worker', () => {
   test('migrates legacy needsYouBotName to selectedBots and refreshes available bots', async () => {
     setWorkerTestOverrides({
       disableTimers: true,
-      execOrcaFn: async (args) => {
+      execOrcaFn: async (args: readonly string[]) => {
         if (args[0] === 'bot' && args[1] === 'list') {
           return JSON.stringify({
             ok: true,

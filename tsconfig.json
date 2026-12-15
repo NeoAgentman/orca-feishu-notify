@@ -1,6 +1,14 @@
 {
+  // Plugin sources. The base config comes from `orca plugin types .` (written to .orca/types,
+  // which is git-ignored); we add Node typings because the trusted worker runs on Node.
   "extends": "./.orca/types/tsconfig.json",
-  "include": [
-    "src"
-  ]
+  "compilerOptions": {
+    "types": ["orca", "orca-host", "orca-frame", "orca-worker", "orca-services", "orca-testing", "node"],
+    "typeRoots": ["./.orca/types", "./node_modules/@types"],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true
+  },
+  "include": ["src"]
 }

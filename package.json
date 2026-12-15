@@ -1,0 +1,31 @@
+{
+  "name": "orca-feishu-notify",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Orca plugin: send important reminders to yourself on Feishu / Lark and answer Orca Needs you items from Feishu.",
+  "license": "MIT",
+  "author": "NeoAgentman (https://github.com/NeoAgentman)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NeoAgentman/orca-feishu-notify.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NeoAgentman/orca-feishu-notify/issues"
+  },
+  "homepage": "https://github.com/NeoAgentman/orca-feishu-notify#readme",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "types": "orca plugin types .",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.cli.json",
+    "typecheck:cli": "tsc -p tsconfig.cli.json",
+    "test": "orca plugin test .",
+    "validate": "orca plugin validate . && orca plugin check ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

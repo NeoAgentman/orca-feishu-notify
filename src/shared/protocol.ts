@@ -1,0 +1,186 @@
+// Shared types for Feishu Notify: the panel <-> worker request/event contract (declared on the
+// `orca` module so both sides are typed end to end) and the records kept in plugin storage.
+// Storage records are `type` aliases (not interfaces) so they are assignable to Orca's JsonValue.
+export type FeishuDomain = 'feishu' | 'lark'
+
+export type ReminderLevel = 'normal' | 'urgent' | 'phone'
+
+export type DeliveryStatus = 'sent' | 'partial' | 'failed' | 'deduped'
+
+export type DeliverySource = 'panel' | 'outbox' | 'needs-you'
+
+export type ReminderPayload = {
+  level: ReminderLevel
+  title: string
+  body: string
+  url?: string
+  dedupeKey?: string
+  /** Optional sender name displayed on the reminder card. */
+  from?: string
+}
+
+export type OrcaBotSummary = {
+  id: string
+  name: string
+  agent?: string
+  paused?: boolean
+}
+
+export type DeliveryRecord = {
+  id: string
+  timestamp: number
+  level: ReminderLevel
+  title: string
+  source: DeliverySource
+  status: DeliveryStatus
+  messageId?: string
+  error?: string
+  dedupeKey?: string
+}
+
+export type ReplySource = 'button' | 'quote'
+export type ReplyStatus = 'replied' | 'duplicate' | 'rejected' | 'failed'
+
+export type ReplyRecord = {
+  id: string
+  timestamp: number
+  itemNumber: number
+  askEventId?: string
+  answer: string
+  source: ReplySource
+  status: ReplyStatus
+  error?: string
+}
+
+export type WsConnectionPhase =
+  | 'disabled'
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'error'
+
+export type WsStatusSnapshot = {
+  phase: WsConnectionPhase
+  lastConnectedAt?: number
+  lastEventAt?: number
+  lastError?: string
+  reconnectAttempt: number
+}
+
+export type QrSessionPhase =
+  | 'idle'
+  | 'starting'
+  | 'ready'
+  | 'domain_switched'
+  | 'succeeded'
+  | 'expired'
+  | 'denied'
+  | 'cancelled'
+  | 'error'
+
+export type QrSessionState = {
+  sessionId: string | null
+  phase: QrSessionPhase
+  domain: FeishuDomain
+  qrSvgDataUri?: string
+  userCode?: string
+  expiresAt?: number
+  message?: string
+}
+
+export type PluginStateSnapshot = {
+  /** Plugin version from the manifest. */
+  version: string
+  configured: boolean
+  hasAppSecret: boolean
+  appIdMasked: string
+  /** Non-secret App ID used to construct Feishu Open Platform console deep links. */
+  appId?: string
+  domain: FeishuDomain
+  recipientOpenId: string
+  outboxDir: string
+  /** Fallback outbox scan interval; the folder is watched, so new files go out almost at once. */
+  scanIntervalSeconds: number
+  /** Days to keep files in sent/ and failed/; 0 means never clean up. */
+  retentionDays: number
+  /** Language setting as stored (`auto` follows Orca / system). */
+  language: 'auto' | 'zh' | 'en'
+  /** Effective language for all fixed text. */
+  lang: 'zh' | 'en'
+  needsYouEnabled: boolean
+  /** Selected Orca bots for Needs you push & Feishu reply. */
+  selectedBots: string[]
+  /** Local Orca bots discovered via `orca bot list --json`. */
+  availableBots: OrcaBotSummary[]
+  needsYouLastError?: string
+  replyEnabled: boolean
+  ws: WsStatusSnapshot
+  qr: QrSessionState
+  history: DeliveryRecord[]
+  replyHistory: ReplyRecord[]
+}
+
+export type ManualConfigInput = {
+  appId: string
+  /** Optional when updating an existing config; blank keeps the stored secret. */
+  appSecret?: string
+  recipientOpenId: string
+  domain: FeishuDomain
+}
+
+export type SendTestInput = {
+  level: ReminderLevel
+  /** Required to be true for phone urgent tests. */
+  confirmed?: boolean
+}
+
+export type SendTestOutput = {
+  record: DeliveryRecord
+}
+
+/** Outbox settings edited in the sidebar; only the fields given are changed. Numbers may arrive as text. */
+export type OutboxSettingsInput = {
+  outboxDir?: string
+  scanIntervalSeconds?: number | string
+  retentionDays?: number | string
+}
+
+export type SaveOutboxOutput = {
+  state: PluginStateSnapshot
+  /** Fields whose saved value actually changed. */
+  changed: ('outboxDir' | 'scanIntervalSeconds' | 'retentionDays')[]
+  /** Files removed by the immediate cleanup run (when the folder or retention changed). */
+  deleted: number
+}
+
+/** Top-level panel tabs (the setup guide replaces them while it is active). */
+export type PanelView = 'records' | 'settings'
+
+declare module 'orca' {
+  interface PluginRequests {
+    'state.get': { output: PluginStateSnapshot }
+    'qr.start': { input: { domain?: FeishuDomain }; output: QrSessionState }
+    'qr.cancel': { output: QrSessionState }
+    'config.saveManual': { input: ManualConfigInput; output: PluginStateSnapshot }
+    'config.clear': { output: PluginStateSnapshot }
+    'settings.setNeedsYou': { input: { enabled: boolean }; output: PluginStateSnapshot }
+    'settings.setSelectedBots': { input: { bots: string[] }; output: PluginStateSnapshot }
+    'settings.saveOutbox': { input: OutboxSettingsInput; output: SaveOutboxOutput }
+    'bots.refresh': { output: PluginStateSnapshot }
+    'settings.setReplyEnabled': { input: { enabled: boolean }; output: PluginStateSnapshot }
+    'ws.reconnect': { output: PluginStateSnapshot }
+    'notify.test': { input: SendTestInput; output: SendTestOutput }
+    'outbox.scanNow': { output: { processed: number; pending: number } }
+    'outbox.cleanupNow': { output: { deleted: number } }
+    'settings.setLanguage': { input: { language: 'auto' | 'zh' | 'en' }; output: PluginStateSnapshot }
+    'ui.reportLocale': { input: { locale: string }; output: PluginStateSnapshot }
+    'panel.selectTab': { input: { tab: PanelView }; output: { ok: boolean } }
+  }
+
+  interface PluginPanelEvents {
+    'state.changed': PluginStateSnapshot
+    'qr.changed': QrSessionState
+    'panel.tab': { tab: PanelView }
+  }
+}

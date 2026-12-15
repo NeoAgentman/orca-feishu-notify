@@ -23,7 +23,7 @@
         "id": "feishu-notify",
         "title": "Feishu Notify",
         "icon": "bell",
-        "entry": "src/panel.ts",
+        "entry": "src/panel/index.ts",
         "ui": "html"
       }
     ],
