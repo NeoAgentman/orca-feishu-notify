@@ -43,6 +43,8 @@ export type WorkerTestOverrides = {
   outboxWatchFn?: WatchFn
   /** Locale used in place of the machine's when resolving the `auto` language. */
   systemLocale?: string
+  /** Replaces the QR code image (the screenshot demo shows a placeholder, not a real code). */
+  renderQr?: (url: string) => string
   /** Run the Feishu long connection even when timers are disabled (screenshot demo). */
   startLongConnection?: boolean
   /** Where the skill installer looks for bot homes and the plugin folder. */
@@ -203,6 +205,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const qrManager = new QrAuthManager({
     fetchFn: overrides.fetchFn,
+    renderQr: overrides.renderQr,
     getTranslate: ctx.t,
     sleepFn: overrides.sleepFn,
     nowFn,

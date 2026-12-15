@@ -1,6 +1,7 @@
 // Screenshot demo entry. `scripts/screenshots/run.mjs` loads a copy of this plugin with this file
 // as `main`, so the real plugin's storage, secrets and Feishu app are never touched. Every network
-// call and `orca` CLI call is answered with made-up demo data; nothing leaves the machine.
+// call and `orca` CLI call is answered with made-up demo data; nothing leaves the machine, and the
+// QR code is a non-scannable placeholder.
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -65,8 +66,28 @@ function fakeSocket(): WebSocketLike {
   return socket
 }
 
+/** A non-scannable stand-in for the QR code, so no real code ever appears in docs images. */
+function placeholderQr(): string {
+  const cells: string[] = []
+  for (let y = 0; y < 21; y++) {
+    for (let x = 0; x < 21; x++) {
+      const finder = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13)
+      if (!finder && (x * 7 + y * 3) % 5 === 0) cells.push(`<rect x="${x + 4}" y="${y + 4}" width="1" height="1" fill="#cbd5e1"/>`)
+    }
+  }
+  const finder = (x: number, y: number) =>
+    `<rect x="${x}" y="${y}" width="7" height="7" fill="#94a3b8"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#94a3b8"/>`
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" shape-rendering="crispEdges">` +
+    `<rect width="29" height="29" fill="#fff"/>${cells.join('')}${finder(4, 4)}${finder(18, 4)}${finder(4, 18)}` +
+    `<rect x="8" y="12.5" width="13" height="4" rx="1" fill="#475569"/>` +
+    `<text x="14.5" y="15.4" font-size="2.6" font-family="sans-serif" fill="#fff" text-anchor="middle">DEMO</text></svg>`
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+}
+
 setWorkerTestOverrides({
   disableTimers: true,
+  renderQr: placeholderQr,
   startLongConnection: true,
   fetchFn: fakeFetch,
   createWebSocket: () => fakeSocket(),
