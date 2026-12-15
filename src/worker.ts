@@ -43,6 +43,8 @@ export type WorkerTestOverrides = {
   outboxWatchFn?: WatchFn
   /** Locale used in place of the machine's when resolving the `auto` language. */
   systemLocale?: string
+  /** Run the Feishu long connection even when timers are disabled (screenshot demo). */
+  startLongConnection?: boolean
   /** Where the skill installer looks for bot homes and the plugin folder. */
   skillPaths?: Partial<SkillPaths>
 }
@@ -186,7 +188,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   /** Starts, restarts or stops the Feishu long connection to match settings and credentials. */
   async function syncWsConnection(forceRestart = false): Promise<void> {
-    if (disposed || disableTimers) return
+    if (disposed || (disableTimers && !overrides.startLongConnection)) return
     const [settings, { creds }] = await Promise.all([ctx.readSettings(), ctx.readCredentials()])
     if (!settings.replyEnabled || !creds) {
       activeWsKey = ''
