@@ -229,5 +229,11 @@ export const zh: Record<MessageKey, string> = {
   'verify.cardBody': '这张卡片用来检查应用配置。\n\n1. 点下方 **验证**（检查卡片回调）。\n2. 再给我随便发一条消息，例如「hi」（检查消息事件）。',
   'verify.cardButton': '验证',
   'verify.callbackOk': '卡片回调正常。现在给机器人随便发一条消息。',
-  'verify.sendFailed': '验证卡片发送失败。'
+  'verify.sendFailed': '验证卡片发送失败。',
+
+  'guide.testBody': '能看到这条消息，说明 Feishu Notify 可以联系到你。回到 Orca，在配置引导里点 **收到了**。',
+  'skill.err.noBot': 'Orca 已不再列出这个 Bot。请刷新后重试。',
+  'skill.err.noSource': '插件旁边找不到技能文件。',
+  'skill.err.noHome': '找不到这个 Bot 的目录。请按下方步骤手动安装。',
+  'skill.err.exists': '已安装了另一份技能副本。选择「替换为当前版本」即可覆盖。'
 }

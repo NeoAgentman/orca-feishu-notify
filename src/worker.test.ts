@@ -519,4 +519,108 @@ describe('Feishu Notify worker', () => {
     assert.deepEqual(updated.selectedBots, ['Assistant', 'Researcher'])
     assert.deepEqual(activeWorker.refusals, [])
   })
+
+  test('setup guide: new users start in it, upgraded users do not, and progress persists', async () => {
+    setWorkerTestOverrides({ disableTimers: true, systemLocale: 'en-US' })
+    activeWorker = await mountWorker(workerModule)
+    const fresh = await activeWorker.request('state.get')
+    assert.equal(fresh.onboarding.record.status, 'active')
+    assert.equal(fresh.onboarding.record.step, 'welcome')
+
+    const moved = await activeWorker.request('onboarding.go', { step: 'checks' })
+    assert.equal(moved.onboarding.record.step, 'checks')
+    assert.deepEqual(activeWorker.host.data().storage['feishu.onboarding'], moved.onboarding.record)
+
+    const confirmed = await activeWorker.request('onboarding.confirm', { id: 'urgent', value: true })
+    assert.equal(confirmed.onboarding.checks.find((c) => c.id === 'urgent')?.state, 'confirmed')
+
+    const skipped = await activeWorker.request('onboarding.skip')
+    assert.equal(skipped.onboarding.record.status, 'skipped')
+    const restarted = await activeWorker.request('onboarding.restart')
+    assert.equal(restarted.onboarding.record.status, 'active')
+    assert.equal(restarted.onboarding.record.step, 'welcome')
+    const finished = await activeWorker.request('onboarding.finish')
+    assert.equal(finished.onboarding.record.status, 'done')
+    await activeWorker.deactivate()
+
+    // Configured before the guide existed: never shown, and the decision is persisted.
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_old', [SECRET_KEYS.appSecret]: 'sec_old' },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_old' } }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    const upgraded = await activeWorker.request('state.get')
+    assert.equal(upgraded.onboarding.record.status, 'done')
+    assert.equal((activeWorker.host.data().storage['feishu.onboarding'] as { status: string }).status, 'done')
+
+    // Disconnecting the app sends the person back to the app step.
+    const cleared = await activeWorker.request('config.clear')
+    assert.equal(cleared.onboarding.record.status, 'active')
+    assert.equal(cleared.onboarding.record.step, 'app')
+  })
+
+  test('setup guide: checks, verification card and test reminder use the Feishu API', async () => {
+    const sentCards: string[] = []
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok', expire: 7200 })
+      if (url.endsWith('/open-apis/bot/v3/info')) return jsonResp({ code: 0, bot: { activate_status: 2, app_name: 'Demo' } })
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sentCards.push(String(init?.body ?? ''))
+        return jsonResp({ code: 0, data: { message_id: `om_${sentCards.length}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000, systemLocale: 'en-US' })
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_g', [SECRET_KEYS.appSecret]: 'sec_g' },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_me' },
+        'feishu.onboarding': { status: 'active', step: 'checks', confirmed: [] }
+      }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    const checked = await activeWorker.request('onboarding.runChecks')
+    const state = (id: string) => checked.onboarding.checks.find((c) => c.id === id)?.state
+    assert.equal(state('credentials'), 'ok')
+    assert.equal(state('bot'), 'ok')
+    assert.equal(state('send'), 'todo')
+
+    const verified = await activeWorker.request('onboarding.sendVerifyCard')
+    assert.equal(verified.onboarding.record.verifySentAt, 1_700_000_000_000)
+    assert.equal(verified.onboarding.checks.find((c) => c.id === 'published')?.state, 'ok')
+    assert.ok(sentCards[0]?.includes('feishu_notify_verify'))
+
+    const tested = await activeWorker.request('onboarding.sendTest')
+    assert.equal(tested.onboarding.record.testSentAt, 1_700_000_000_000)
+    assert.equal(tested.history[0]?.status, 'sent')
+    const received = await activeWorker.request('onboarding.testReceived')
+    assert.equal(received.onboarding.record.testReceivedAt, 1_700_000_000_000)
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('skill status and install use the bot home found by id', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'fn-worker-skill-'))
+    tempDirs.push(home)
+    const pluginDir = join(home, 'plugin')
+    await mkdir(join(pluginDir, 'skills', 'feishu-notify'), { recursive: true })
+    await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'SKILL.md'), 'node <plugin-dir>/bin/notify.ts')
+    await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'rules.template.md'), 'rules')
+    await mkdir(join(home, 'bots', 'a'), { recursive: true })
+    await writeFile(join(home, 'bots', 'a', 'bot.json'), JSON.stringify({ id: 'b1', name: 'Assistant' }))
+    setWorkerTestOverrides({
+      disableTimers: true,
+      systemLocale: 'en-US',
+      skillPaths: { homeDir: home, botsRoot: join(home, 'bots'), pluginDir },
+      execOrcaFn: async () => JSON.stringify({ ok: true, result: { bots: [{ id: 'b1', name: 'Assistant' }] } })
+    })
+    activeWorker = await mountWorker(workerModule)
+    const status = await activeWorker.request('skill.status')
+    assert.equal(status.targets[0]?.status, 'missing')
+    assert.equal(status.targets[0]?.targetDir, '~/bots/a/skills/feishu-notify')
+    const installed = await activeWorker.request('skill.install', { botId: 'b1' })
+    assert.equal(installed.targets[0]?.status, 'current')
+    await assert.rejects(activeWorker.request('skill.install', { botId: 'nope' }), /no longer listed/)
+  })
 })

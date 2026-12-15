@@ -160,6 +160,14 @@ export const en = {
   'verify.callbackOk': 'Card callback works. Now send the bot any message.',
   'verify.sendFailed': 'Could not send the verification card.',
 
+  // Setup guide (worker)
+  'guide.testBody':
+    'If you can read this, Feishu Notify can reach you. Go back to Orca and tap **I got it** in the setup guide.',
+  'skill.err.noBot': 'That bot is no longer listed by Orca. Refresh and try again.',
+  'skill.err.noSource': 'The skill files were not found next to the plugin.',
+  'skill.err.noHome': 'The bot\'s folder was not found. Use the manual steps below.',
+  'skill.err.exists': 'A different copy of the skill is already installed. Choose "Replace with this version" to overwrite it.',
+
   // Worker
   'worker.qrConnected': 'Feishu bot app connected via QR scan.',
   'worker.reminderFailed': 'Reminder "{title}" failed.',

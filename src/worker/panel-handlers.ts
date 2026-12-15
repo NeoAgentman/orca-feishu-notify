@@ -3,6 +3,7 @@ import type { FeishuClient } from '../feishu/client'
 import type { QrAuthManager } from '../feishu/qr-auth'
 import { normalizeLanguageSetting } from '../i18n'
 import type { NeedsYouPoller } from '../needs-you/poller'
+import type { OnboardingService } from '../onboarding/service'
 import type { OutboxService } from '../outbox/service'
 import type {
   FeishuDomain,
@@ -25,6 +26,7 @@ export type WorkerServices = {
   outbox: OutboxService
   poller: NeedsYouPoller
   qrManager: QrAuthManager
+  onboarding: OnboardingService
   disableTimers: boolean
   uiLocaleKey: string
   refreshLang: () => Promise<unknown>
@@ -79,6 +81,7 @@ export function registerPanelHandlers(s: WorkerServices): void {
     await orca.secrets.delete(SECRET_KEYS.appSecret)
     await orca.storage.set(STORAGE_KEYS.config, { domain: 'feishu', recipientOpenId: '' })
     s.feishu.clearTokenCache()
+    await s.onboarding.onConfigCleared()
     return ctx.broadcast()
   })
 
@@ -159,5 +162,34 @@ export function registerPanelHandlers(s: WorkerServices): void {
     const tab = input?.tab === 'settings' ? 'settings' : 'records'
     if (!ctx.isDisposed()) orca.panels.post('panel.tab', { tab })
     return { ok: true }
+  })
+
+  // First-run setup guide
+  const guide = (fn: () => Promise<void>) => async () => {
+    await s.refreshLang()
+    await fn()
+    return ctx.broadcast()
+  }
+  handle('onboarding.go', async (input) => guide(() => s.onboarding.go(input?.step))())
+  handle('onboarding.restart', guide(() => s.onboarding.restart()))
+  handle('onboarding.skip', guide(() => s.onboarding.skip()))
+  handle('onboarding.finish', guide(() => s.onboarding.finish()))
+  handle('onboarding.runChecks', guide(async () => {
+    await s.syncWsConnection(false)
+    await s.onboarding.runChecks()
+  }))
+  handle('onboarding.sendVerifyCard', guide(() => s.onboarding.sendVerifyCard()))
+  handle('onboarding.confirm', async (input) => guide(() => s.onboarding.confirm(input?.id, input?.value))())
+  handle('onboarding.sendTest', guide(() => s.onboarding.sendTest()))
+  handle('onboarding.testReceived', guide(() => s.onboarding.testReceived()))
+
+  // Agent skill install
+  handle('skill.status', async () => {
+    await s.refreshAvailableBots()
+    return s.onboarding.skillStatus()
+  })
+  handle('skill.install', async (input) => {
+    await s.refreshLang()
+    return s.onboarding.installSkill(input?.botId, input?.overwrite === true)
   })
 }

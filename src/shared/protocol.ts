@@ -132,6 +132,11 @@ export type OnboardingRecord = {
   testReceivedAt?: number
 }
 
+export type OnboardingSnapshot = {
+  record: OnboardingRecord
+  checks: SetupCheck[]
+}
+
 export type SkillTargetStatus = 'missing' | 'current' | 'different' | 'noHome'
 
 export type SkillTarget = {
@@ -182,6 +187,7 @@ export type PluginStateSnapshot = {
   qr: QrSessionState
   history: DeliveryRecord[]
   replyHistory: ReplyRecord[]
+  onboarding: OnboardingSnapshot
 }
 
 export type ManualConfigInput = {
@@ -239,6 +245,17 @@ declare module 'orca' {
     'settings.setLanguage': { input: { language: 'auto' | 'zh' | 'en' }; output: PluginStateSnapshot }
     'ui.reportLocale': { input: { locale: string }; output: PluginStateSnapshot }
     'panel.selectTab': { input: { tab: PanelView }; output: { ok: boolean } }
+    'onboarding.go': { input: { step: OnboardingStep }; output: PluginStateSnapshot }
+    'onboarding.restart': { output: PluginStateSnapshot }
+    'onboarding.skip': { output: PluginStateSnapshot }
+    'onboarding.finish': { output: PluginStateSnapshot }
+    'onboarding.runChecks': { output: PluginStateSnapshot }
+    'onboarding.sendVerifyCard': { output: PluginStateSnapshot }
+    'onboarding.confirm': { input: { id: SetupCheckId; value: boolean }; output: PluginStateSnapshot }
+    'onboarding.sendTest': { output: PluginStateSnapshot }
+    'onboarding.testReceived': { output: PluginStateSnapshot }
+    'skill.status': { output: SkillSnapshot }
+    'skill.install': { input: { botId: string; overwrite?: boolean }; output: SkillSnapshot }
   }
 
   interface PluginPanelEvents {

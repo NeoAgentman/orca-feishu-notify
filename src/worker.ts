@@ -2,7 +2,7 @@
 // (deliveries, outbox, Needs you push and replies, QR app registration, Feishu long connection)
 // and registers the panel request handlers. Runs on Node inside Orca.
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { OrcaBotSummary, PluginStateSnapshot, QrSessionState } from './shared/protocol'
+import type { OrcaBotSummary, PluginStateSnapshot, QrSessionState, WsStatusSnapshot } from './shared/protocol'
 import { PLUGIN_VERSION } from './shared/version'
 import { FeishuClient, maskAppId } from './feishu/client'
 import { FeishuWsClient, type WebSocketLike } from './feishu/ws'
@@ -11,6 +11,8 @@ import { resolveLang, translator, type Lang, type Translate } from './i18n'
 import { defaultExecOrca, fetchOrcaBots, type ExecOrcaFn } from './needs-you/orca-cli'
 import { NeedsYouPoller } from './needs-you/poller'
 import { NeedsYouReplyHandler } from './needs-you/reply-handler'
+import { OnboardingService } from './onboarding/service'
+import { defaultSkillPaths, type SkillPaths } from './onboarding/skill-install'
 import { OutboxService } from './outbox/service'
 import type { WatchFn } from './outbox/watcher'
 import {
@@ -41,6 +43,8 @@ export type WorkerTestOverrides = {
   outboxWatchFn?: WatchFn
   /** Locale used in place of the machine's when resolving the `auto` language. */
   systemLocale?: string
+  /** Where the skill installer looks for bot homes and the plugin folder. */
+  skillPaths?: Partial<SkillPaths>
 }
 
 /** Storage key for the Orca UI locale last reported by the panel (used by the `auto` language). */
@@ -158,12 +162,23 @@ export default function activate(orca: OrcaWorkerApi): void {
     log
   })
 
-  const wsClient = new FeishuWsClient({
+  const onboarding: OnboardingService = new OnboardingService(
+    ctx,
+    feishu,
+    deliveries,
+    { ...defaultSkillPaths(import.meta.url), ...overrides.skillPaths },
+    (): WsStatusSnapshot => wsClient.getStatus(),
+    () => availableBots
+  )
+
+  const wsClient: FeishuWsClient = new FeishuWsClient({
     fetchFn: overrides.fetchFn,
     createWebSocket: overrides.createWebSocket,
     nowFn,
     log,
-    onEvent: async (envelope) => replyHandler.handleEvent(envelope),
+    // The setup verifier sees events first; it only consumes clicks on its own verification card.
+    onEvent: async (envelope) =>
+      (await onboarding.verifier.handleEvent(envelope)) ?? replyHandler.handleEvent(envelope),
     onStatusChange: () => {
       void ctx.broadcast()
     }
@@ -238,7 +253,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       ws: wsClient.getStatus(),
       qr: qrManager.getState(),
       history: parseHistory(rawHistory),
-      replyHistory: parseReplyHistory(rawReplyHistory)
+      replyHistory: parseReplyHistory(rawReplyHistory),
+      onboarding: await onboarding.snapshot(Boolean(credInfo.creds), settings.replyEnabled)
     }
   }
 
@@ -260,6 +276,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     outbox,
     poller,
     qrManager,
+    onboarding,
     disableTimers,
     uiLocaleKey: UI_LOCALE_KEY,
     refreshLang,
