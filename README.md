@@ -95,7 +95,7 @@ Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`)
 | `level` | no | `normal` (default), `urgent` or `phone` |
 | `title` | yes | Card title |
 | `body` | yes | Card body, Markdown |
-| `url` | no | `https://` link shown as a button |
+| `url` | no | `http(s)://` link shown as a button |
 | `dedupeKey` | no | Reminders with the same key are sent at most once per 24 hours |
 | `from` | no | Sender label shown on the card |
 
