@@ -8,6 +8,11 @@ description: Send the user an important reminder on Feishu / Lark (plain card, i
 The Orca plugin **Feishu Notify** watches an outbox folder and pushes every reminder file written there to the user's Feishu within seconds. If Orca is closed, reminders wait in the outbox and are sent when it opens.
 插件监听发件箱目录，写入的提醒几秒内推到用户飞书；Orca 关闭时不会丢，打开后补发。
 
+## Installing this skill / 安装
+
+The plugin's setup guide (step "Skill", or Settings → **Run setup guide again**) installs this folder into an Orca bot's home with one click and fills in `<plugin-dir>` and the outbox folder for you. To install by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/` and replace `<plugin-dir>` with the plugin's folder.
+插件的配置引导（「技能」一步，或设置 →「重新运行配置引导」）可一键把本目录装进 Orca Bot 的 home，并自动填好 `<plugin-dir>` 和发件箱目录。手动安装：把 `SKILL.md`、`rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`，再把 `<plugin-dir>` 换成插件目录。
+
 ## Step 1: read the rules first / 先读规则
 
 Before every reminder, read the user's rules file **`~/.feishu-notify/rules.md`** (on Windows: `%USERPROFILE%\.feishu-notify\rules.md`). It says where `notify.ts` and the outbox are, which situations get a reminder, and at which level. Follow it.
