@@ -89,6 +89,49 @@ export type QrSessionState = {
   message?: string
 }
 
+/** Steps of the first-run setup guide, in order. */
+export type OnboardingStep = 'welcome' | 'app' | 'checks' | 'settings' | 'test' | 'skill' | 'done'
+
+/** `active`: the guide is shown; `done`: finished (or configured before the guide existed); `skipped`: dismissed. */
+export type OnboardingStatus = 'active' | 'done' | 'skipped'
+
+export type SetupCheckId =
+  | 'credentials'
+  | 'bot'
+  | 'published'
+  | 'longConnection'
+  | 'send'
+  | 'callback'
+  | 'messageEvent'
+  | 'urgent'
+
+export type SetupCheck = {
+  id: SetupCheckId
+  /** ok: detected; confirmed: ticked by the person; todo: not yet; fail: detected a problem; off: feature disabled. */
+  state: 'ok' | 'confirmed' | 'todo' | 'fail' | 'off'
+  /** True when the plugin can detect this item itself. */
+  auto: boolean
+  detail?: string
+}
+
+/** Persisted guide progress (storage key `feishu.onboarding`). Never contains message text. */
+export type OnboardingRecord = {
+  status: OnboardingStatus
+  step: OnboardingStep
+  /** Manual checks the person ticked. */
+  confirmed: SetupCheckId[]
+  /** When the setup verification card was delivered. */
+  verifySentAt?: number
+  verifyError?: string
+  /** When a click on the verification card's button arrived over the long connection. */
+  callbackVerifiedAt?: number
+  /** When a direct message from the owner arrived over the long connection. */
+  messageVerifiedAt?: number
+  testSentAt?: number
+  /** When the person confirmed they received the test reminder. */
+  testReceivedAt?: number
+}
+
 export type PluginStateSnapshot = {
   /** Plugin version from the manifest. */
   version: string
