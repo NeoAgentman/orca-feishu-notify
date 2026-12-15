@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.3.0-beta.1] - 2026-12-15
+
+First public beta.
+
+### Added
+
+- **First-run setup guide** in the panel, in seven steps: welcome, create the app (QR or manual), permission and event checks, plugin settings, a test reminder, the agent skill, and a summary. Progress is saved, so you can close the panel and continue later. Configured installs never see it. Settings has a **Run setup guide again** button.
+- **Automatic setup checks.** The plugin checks the App ID and App Secret, whether the bot capability is enabled, whether a version with the bot is published, the long connection, and whether the bot can message you. It sends a verification card: tapping **Verify** proves the `card.action.trigger` callback works, and sending the bot any message proves the `im.message.receive_v1` event works. Urgent permissions cannot be detected without sending a real buzz, so you confirm them by hand.
+- **One-click agent skill install** into an Orca bot's home folder (`~/.orca/bots/<bot>/skills/feishu-notify`). It fills in the plugin path and your outbox folder. A manual fallback is shown when the bot's home cannot be found.
+- The outbox is watched for changes, so reminders are sent almost immediately; the periodic scan is now only a fallback.
+- `sent/` and `failed/` archives are cleaned up automatically after a configurable number of days.
+- The outbox folder, scan interval and retention days can be changed in the panel.
+- Chinese and English UI, with a language setting (Auto, 中文, English).
+- A generic agent skill (`skills/feishu-notify/`) that tells Orca bots when and how to send reminders.
+- English and Chinese READMEs, screenshots, CONTRIBUTING, SECURITY, issue and pull request templates, and a GitHub Actions workflow.
+
+### Changed
+
+- The source is reorganized by responsibility (`feishu/`, `outbox/`, `needs-you/`, `onboarding/`, `panel/`, `worker/`, `shared/`), with tests next to their modules and strict type checking.
+- The reply self-check in Settings is replaced by the guide's checks step (still reachable via **Open checks**).
+- Times in the panel follow the UI language (24-hour clock in Chinese).
+
+### Fixed
+
+- Outbox files that Windows briefly locks are retried instead of failing, and an already delivered reminder is never sent twice.
+
+## [0.2.0] - 2026-12-14
+
+### Added
+
+- **Reply to Needs you from Feishu** over a Feishu WebSocket long connection: answer buttons for every open question (the recommended option highlighted) and quoted text replies. Only the owner's `open_id` is accepted. Each answer is re-checked against the live item before it is written back to Orca, and the card is then updated in place to "✅ Replied".
+- Watch several Orca bots for Needs you items. The old single `needsYouBotName` setting is migrated automatically.
+- A two-tab panel: **Records** (connection status, recent replies and deliveries) and **Settings**.
+- Reconnects with exponential backoff (up to 60 seconds).
+
+## [0.1.0]
+
+Initial feature set. It predates this repository's history and was not published separately.
+
+### Added
+
+- Create the Feishu / Lark app by scanning a QR code, with the scopes, event and callback pre-filled and your `open_id` captured as the only recipient. Manual setup is available as a fallback.
+- App ID and App Secret are stored only in Orca's encrypted secret storage.
+- Three reminder levels: a plain card (`normal`), an in-app urgent buzz (`urgent`) and a phone-call buzz (`phone`). Failed buzzes are not retried, so urgent quota is not wasted.
+- An outbox folder of JSON reminder files, with 24-hour `dedupeKey` deduplication and an optional `from` label.
+- The `bin/notify.ts` CLI.
+- Auto-push of Needs you items from an Orca bot.
+
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0-beta.1...HEAD
+[0.3.0-beta.1]: https://github.com/NeoAgentman/orca-feishu-notify/releases/tag/v0.3.0-beta.1
+[0.2.0]: https://github.com/NeoAgentman/orca-feishu-notify/commits/fec5277

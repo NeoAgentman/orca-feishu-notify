@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Repository checks that need neither Orca nor network access, so they run in CI:
-//   - orca-plugin.json and package.json parse and carry the same version
+//   - orca-plugin.json, package.json and src/shared/version.ts carry the same version,
+//     and CHANGELOG.md has a heading for it
 //   - every source/doc file is free of personal data (local home paths, real-looking ids)
 //   - the bilingual message tables define the same keys
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -16,6 +17,8 @@ if (manifest.version !== pkg.version) {
 }
 const versionTs = readFileSync(join(root, 'src/shared/version.ts'), 'utf8')
 if (!versionTs.includes(`'${manifest.version}'`)) errors.push('src/shared/version.ts does not match the manifest version')
+const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
+if (!changelog.includes(`## [${manifest.version}]`)) errors.push(`CHANGELOG.md has no "## [${manifest.version}]" heading`)
 
 // Personal data: absolute home paths and ids that look real. Demo and test ids use obvious
 // placeholders (cli_demo..., ou_demo..., cli_test..., ou_me, ou_xxx...).
