@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import type { FeishuDomain, QrSessionState } from '../shared/protocol'
 import { renderQrSvgDataUri } from './qrcode'
+import { REQUIRED_CALLBACKS, REQUIRED_TENANT_EVENTS, REQUIRED_TENANT_SCOPES } from '../shared/feishu-app'
 import { defaultTranslate, type MessageKey, type MessageParams, type Translate } from '../i18n'
 
 export const REGISTRATION_PATH = '/oauth/v1/app/registration'
@@ -22,19 +23,7 @@ export const DEFAULT_APP_PRESET = {
   desc: 'Send important reminders from Orca to your Feishu / Lark'
 } as const
 
-// Verified Feishu Open Platform tenant permission scopes for sending cards, buzzes,
-// and receiving DM quoted replies to Needs you cards.
-export const REQUIRED_TENANT_SCOPES = [
-  'im:message',
-  'im:message:send_as_bot',
-  'im:message.p2p_msg:readonly',
-  'im:message.urgent',
-  'im:message.urgent:sms',
-  'im:message.urgent:phone'
-] as const
-
-export const REQUIRED_TENANT_EVENTS = ['im.message.receive_v1'] as const
-export const REQUIRED_CALLBACKS = ['card.action.trigger'] as const
+export { REQUIRED_CALLBACKS, REQUIRED_TENANT_EVENTS, REQUIRED_TENANT_SCOPES }
 
 export interface AddonsPayload {
   preset?: boolean

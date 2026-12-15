@@ -1,5 +1,6 @@
 // Feishu / Lark app setup: scan-to-create (QR) and manual App ID / Secret entry.
 import type { FeishuDomain, PluginStateSnapshot, QrSessionState } from '../shared/protocol'
+import { REQUIRED_CALLBACKS, REQUIRED_TENANT_EVENTS, REQUIRED_TENANT_SCOPES } from '../shared/feishu-app'
 import { buildManualConfigInput } from './requests'
 import { P, el, formatRemaining, requestRender, runAction, setState, tx } from './core'
 
@@ -105,7 +106,7 @@ export function renderQrTab(qr: QrSessionState): HTMLElement {
       'div',
       { class: 'muted' },
       tx('qr.scopes', {
-        list: 'im:message, im:message:send_as_bot, im:message.p2p_msg:readonly, im:message.urgent, im:message.urgent:sms, im:message.urgent:phone, im.message.receive_v1, card.action.trigger'
+        list: [...REQUIRED_TENANT_SCOPES, ...REQUIRED_TENANT_EVENTS, ...REQUIRED_CALLBACKS].join(', ')
       })
     )
   )
