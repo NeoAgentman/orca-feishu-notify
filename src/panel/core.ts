@@ -78,16 +78,23 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
 export function formatTime(ts: number): string {
   try {
-    return new Date(ts).toLocaleString(undefined, {
+    return new Date(ts).toLocaleString(P.state?.lang === 'zh' ? 'zh-CN' : undefined, {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit'
+      second: '2-digit',
+      hour12: P.state?.lang === 'zh' ? false : undefined
     })
   } catch {
     return new Date(ts).toISOString()
   }
+}
+
+/** Shortens an open_id for display (it identifies you to this app; no need to show all of it). */
+export function maskOpenId(openId: string): string {
+  const v = openId.trim()
+  return v.length > 14 ? `${v.slice(0, 7)}…${v.slice(-4)}` : v
 }
 
 export function formatRemaining(expiresAt?: number): string {
