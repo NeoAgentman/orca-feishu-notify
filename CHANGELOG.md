@@ -5,9 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.3.0-beta.1] - 2026-12-15
+## [0.3.0] - 2026-12-15
 
-First public beta.
+First public release.
 
 ### Added
 
@@ -53,6 +53,6 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0-beta.1...HEAD
-[0.3.0-beta.1]: https://github.com/NeoAgentman/orca-feishu-notify/releases/tag/v0.3.0-beta.1
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/NeoAgentman/orca-feishu-notify/releases/tag/v0.3.0
 [0.2.0]: https://github.com/NeoAgentman/orca-feishu-notify/commits/fec5277

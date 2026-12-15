@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release (currently the `0.3.x` beta) receives security fixes.
+Only the latest release (currently `0.3.x`) receives security fixes.
 
 ## Reporting a vulnerability
 
