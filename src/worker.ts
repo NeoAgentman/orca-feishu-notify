@@ -22,8 +22,17 @@ import { DEFAULT_OUTBOX_DIR, expandHomeDir, scanOutboxOnce, type OutboxScanResul
 import { OutboxWatcher, type WatchFn } from './outbox-watcher'
 import { cleanupOutboxArchives, normalizeRetentionDays } from './outbox-cleanup'
 import {
+  normalizeLanguageSetting,
+  resolveLang,
+  translator,
+  type Lang,
+  type LanguageSetting,
+  type Translate
+} from './i18n'
+import {
   buildNeedsYouCard,
   buildNeedsYouDedupeKey,
+  needsYouTitle,
   defaultExecOrca,
   fetchItemDetail,
   fetchNeedsYouItems,
@@ -60,12 +69,28 @@ export interface WorkerTestOverrides {
   enableOutboxWatch?: boolean
   outboxDebounceMs?: number
   outboxWatchFn?: WatchFn
+  /** Locale used in place of the machine's when resolving the `auto` language. */
+  systemLocale?: string
 }
 
 export const DEFAULT_SCAN_INTERVAL_SECONDS = 60
 /** A file that still fails JSON parsing after this long is moved to failed/. */
 const OUTBOX_PARSE_GRACE_MS = 10_000
 const CLEANUP_EVERY_MS = 24 * 60 * 60 * 1000
+/** Storage key for the Orca UI locale last reported by the panel (used by the `auto` language). */
+const UI_LOCALE_KEY = 'feishu.uiLocale'
+
+/** Best-effort system locale: POSIX env vars, then the JS runtime's default locale. */
+function systemLocale(): string {
+  const env = typeof process !== 'undefined' ? process.env : {}
+  const fromEnv = env.LC_ALL || env.LC_MESSAGES || env.LANG
+  if (fromEnv && fromEnv !== 'C' && fromEnv !== 'POSIX') return fromEnv
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale
+  } catch {
+    return ''
+  }
+}
 
 let testOverrides: WorkerTestOverrides = {}
 let activeDeactivate: (() => Promise<void> | void) | null = null
@@ -88,7 +113,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   const disableTimers = testOverrides.disableTimers ?? false
   const enableOutboxWatch = !disableTimers || testOverrides.enableOutboxWatch === true
 
-  const feishu = new FeishuClient({ fetchFn, nowFn })
+  // Current UI language for worker-produced text; refreshed from settings and the panel locale.
+  let lang: Lang = 'en'
+  let t: Translate = translator(lang)
+  const getTranslate = (): Translate => t
+
+  const feishu = new FeishuClient({ fetchFn, nowFn, getTranslate })
 
   let outboxTimer: ReturnType<typeof setInterval> | null = null
   let needsYouTimer: ReturnType<typeof setInterval> | null = null
@@ -147,8 +177,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     needsYouBotName: string
     needsYouIntervalSeconds: number
     replyEnabled: boolean
+    language: LanguageSetting
   }> {
     const all = await orca.settings.get()
+    const language = normalizeLanguageSetting(all.language)
     const outboxDir =
       typeof all.outboxDir === 'string' && all.outboxDir.trim()
         ? all.outboxDir.trim()
@@ -176,8 +208,23 @@ export default function activate(orca: OrcaWorkerApi): void {
       needsYouEnabled,
       needsYouBotName,
       needsYouIntervalSeconds,
-      replyEnabled
+      replyEnabled,
+      language
     }
+  }
+
+  async function refreshLang(): Promise<Lang> {
+    const [{ language }, uiLocale] = await Promise.all([readSettings(), orca.storage.get(UI_LOCALE_KEY)])
+    const next = resolveLang(
+      language,
+      typeof uiLocale === 'string' ? uiLocale : undefined,
+      testOverrides.systemLocale ?? systemLocale()
+    )
+    if (next !== lang) {
+      lang = next
+      t = translator(lang)
+    }
+    return lang
   }
 
   async function readSelectedBots(): Promise<string[]> {
@@ -203,6 +250,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   async function buildSnapshot(): Promise<PluginStateSnapshot> {
+    await refreshLang()
     const [credInfo, settings, selectedBots, rawHistory, rawReplyHistory] = await Promise.all([
       readCredentials(),
       readSettings(),
@@ -218,6 +266,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       domain: credInfo.domain,
       recipientOpenId: credInfo.recipientOpenId,
       outboxDir: settings.outboxDir,
+      scanIntervalSeconds: settings.scanIntervalSeconds,
+      retentionDays: settings.retentionDays,
+      language: settings.language,
+      lang,
       needsYouEnabled: settings.needsYouEnabled,
       needsYouBotName: settings.needsYouBotName,
       selectedBots,
@@ -277,6 +329,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     },
     recordReply: appendReply,
     execOrca: execOrcaFn,
+    getTranslate,
     nowFn,
     log: (msg) => orca.log(msg)
   })
@@ -335,7 +388,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           source,
           status: 'deduped',
           dedupeKey: payload.dedupeKey,
-          error: 'Skipped: duplicate dedupeKey within 24 hours.'
+          error: t('worker.deduped')
         }
         await appendRecord(record)
         await broadcastState()
@@ -352,7 +405,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         title: payload.title,
         source,
         status: 'failed',
-        error: 'Feishu Notify is not configured yet (missing App ID, App Secret, or recipient open_id).',
+        error: t('worker.notConfigured'),
         ...(payload.dedupeKey ? { dedupeKey: payload.dedupeKey } : {})
       }
       await appendRecord(record)
@@ -383,7 +436,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     if (result.status === 'partial' || result.status === 'failed') {
       orca.log(`[${source}] ${payload.level} "${payload.title}" -> ${result.status}: ${result.error ?? ''}`)
-      await notifyDesktop(result.error ?? `Reminder "${payload.title}" failed.`)
+      await notifyDesktop(result.error ?? t('worker.reminderFailed', { title: payload.title }))
     } else {
       orca.log(`[${source}] ${payload.level} "${payload.title}" -> sent (${result.messageId ?? ''})`)
     }
@@ -393,6 +446,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const qrManager = new QrAuthManager({
     fetchFn,
+    getTranslate,
     sleepFn,
     nowFn,
     log: (msg) => orca.log(msg),
@@ -413,7 +467,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       feishu.clearTokenCache()
       await syncWsConnection(true)
       await broadcastState()
-      await notifyDesktop('Feishu bot app connected via QR scan.')
+      await notifyDesktop(t('worker.qrConnected'))
     }
   })
 
@@ -432,6 +486,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       parseGraceMs: OUTBOX_PARSE_GRACE_MS,
       pendingParse,
       dispatched: dispatchedNotArchived,
+      translate: t,
       log: (msg) => orca.log(msg),
       dispatch: async (payload) => dispatchReminder(payload, 'outbox'),
       onInvalidFile: async (filename, error) => {
@@ -439,7 +494,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           id: randomUUID(),
           timestamp: nowFn(),
           level: 'normal',
-          title: `[Invalid file] ${filename}`,
+          title: t('worker.invalidFile', { file: filename }),
           source: 'outbox',
           status: 'failed',
           error
@@ -530,9 +585,8 @@ export default function activate(orca: OrcaWorkerApi): void {
           const dedupeMap = parseDedupeMap(await orca.storage.get(STORAGE_KEYS.dedupe))
           if (isDeduped(dedupeMap, dedupeKey, nowFn())) continue
 
-          const card = buildNeedsYouCard(botName, item, pendingAsks)
-          const numPrefix = typeof item.number === 'number' ? `#${item.number} ` : ''
-          const title = `[${botName} · Needs you] ${numPrefix}${item.title}`
+          const card = buildNeedsYouCard(botName, item, pendingAsks, t)
+          const title = needsYouTitle(botName, item, t)
           const result = await feishu.sendCard(creds, card)
           const now = nowFn()
 
@@ -628,12 +682,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       typeof input?.recipientOpenId === 'string' ? input.recipientOpenId.trim() : ''
     const domain: FeishuDomain = input?.domain === 'lark' ? 'lark' : 'feishu'
 
-    if (!appId) throw new Error('App ID is required.')
-    if (!recipientOpenId) throw new Error('Recipient open_id is required.')
+    await refreshLang()
+    if (!appId) throw new Error(t('worker.appIdRequired'))
+    if (!recipientOpenId) throw new Error(t('worker.openIdRequired'))
 
     const existingSecret = (await orca.secrets.get(SECRET_KEYS.appSecret)) ?? ''
     if (!appSecretInput && !existingSecret) {
-      throw new Error('App Secret is required.')
+      throw new Error(t('worker.secretRequired'))
     }
 
     await orca.secrets.set(SECRET_KEYS.appId, appId)
@@ -682,7 +737,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('settings.setOutboxDir', async (input) => {
     const dir = typeof input?.outboxDir === 'string' ? input.outboxDir.trim() : ''
-    if (!dir) throw new Error('Outbox directory cannot be empty.')
+    if (!dir) throw new Error(t('worker.outboxRequired'))
     await orca.settings.set('outboxDir', dir)
     await syncOutboxWatch()
     return broadcastState()
@@ -708,21 +763,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('notify.test', async (input: SendTestInput): Promise<SendTestOutput> => {
     const level: ReminderLevel =
       input?.level === 'urgent' || input?.level === 'phone' ? input.level : 'normal'
+    await refreshLang()
     if (level === 'phone' && input?.confirmed !== true) {
-      throw new Error('Phone urgent test requires explicit confirmation.')
-    }
-
-    const levelLabels: Record<ReminderLevel, string> = {
-      normal: 'Normal Card Test',
-      urgent: 'In-App Urgent Test',
-      phone: 'Phone Urgent Test'
+      throw new Error(t('worker.phoneConfirm'))
     }
 
     const record = await dispatchReminder(
       {
         level,
-        title: `Feishu Notify — ${levelLabels[level]}`,
-        body: `Sent from Orca Feishu Notify at **${new Date(nowFn()).toISOString()}**.\n\nLevel: \`${level}\``
+        title: t(`worker.testTitle.${level}`),
+        body: t('worker.testBody', { time: new Date(nowFn()).toISOString(), level })
       },
       'panel'
     )
@@ -732,6 +782,21 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('outbox.scanNow', async () => runOutboxScan())
 
   orca.panels.handle('outbox.cleanupNow', async () => runCleanupIfDue(true))
+
+  orca.panels.handle('settings.setLanguage', async (input) => {
+    const language = normalizeLanguageSetting(input?.language)
+    await orca.settings.set('language', language)
+    return broadcastState()
+  })
+
+  // The panel reports Orca's UI language so `auto` can follow it (the worker cannot read it).
+  orca.panels.handle('ui.reportLocale', async (input) => {
+    const locale = typeof input?.locale === 'string' ? input.locale.trim().slice(0, 35) : ''
+    if (locale && locale !== (await orca.storage.get(UI_LOCALE_KEY))) {
+      await orca.storage.set(UI_LOCALE_KEY, locale)
+    }
+    return broadcastState()
+  })
 
   orca.panels.handle('panel.selectTab', async (input) => {
     const tab = input?.tab === 'settings' ? 'settings' : 'records'
@@ -743,8 +808,10 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.log('Feishu Notify worker activated (v0.2.0)')
 
+  void refreshLang()
+
   const settingsSub = orca.settings.onDidChange(() => {
-    void Promise.all([refreshTimers(), syncWsConnection(false), syncOutboxWatch()]).then(() =>
+    void Promise.all([refreshTimers(), syncWsConnection(false), syncOutboxWatch(), refreshLang()]).then(() =>
       broadcastState()
     )
   })

@@ -96,6 +96,14 @@ export interface PluginStateSnapshot {
   domain: FeishuDomain
   recipientOpenId: string
   outboxDir: string
+  /** Fallback outbox scan interval; the folder is watched, so new files go out almost at once. */
+  scanIntervalSeconds: number
+  /** Days to keep files in sent/ and failed/; 0 means never clean up. */
+  retentionDays: number
+  /** Language setting as stored (`auto` follows Orca / system). */
+  language: 'auto' | 'zh' | 'en'
+  /** Effective language for all fixed text. */
+  lang: 'zh' | 'en'
   needsYouEnabled: boolean
   needsYouBotName: string
   /** Selected Orca bots for Needs you push & Feishu reply. */
@@ -144,6 +152,8 @@ declare module 'orca' {
     'notify.test': { input: SendTestInput; output: SendTestOutput }
     'outbox.scanNow': { output: { processed: number; pending: number } }
     'outbox.cleanupNow': { output: { deleted: number } }
+    'settings.setLanguage': { input: { language: 'auto' | 'zh' | 'en' }; output: PluginStateSnapshot }
+    'ui.reportLocale': { input: { locale: string }; output: PluginStateSnapshot }
     'panel.selectTab': { input: { tab: 'records' | 'settings' }; output: { ok: boolean } }
   }
 

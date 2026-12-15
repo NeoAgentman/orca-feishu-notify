@@ -13,6 +13,15 @@ import type {
   WsStatusSnapshot
 } from './protocol'
 import { buildManualConfigInput, buildTestRequestInput } from './panel-requests'
+import {
+  LANGUAGE_SETTINGS,
+  resolveLang,
+  translator,
+  type LanguageSetting,
+  type MessageKey,
+  type MessageParams,
+  type Translate
+} from './i18n'
 
 const TAB_STORAGE_KEY = 'feishu-notify:main-tab'
 
@@ -299,6 +308,26 @@ let busyAction = false
 let feedback: { tone: 'success' | 'warning' | 'error'; text: string } | null = null
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
+function orcaLocale(): string {
+  try {
+    return orca.locale ?? ''
+  } catch {
+    return ''
+  }
+}
+
+// Until the worker's snapshot arrives, follow Orca's UI language (then the browser's).
+let ui: Translate = translator(resolveLang('auto', orcaLocale(), navigator.language))
+
+function tx(key: MessageKey, params?: MessageParams): string {
+  return ui(key, params)
+}
+
+function setState(next: PluginStateSnapshot): void {
+  state = next
+  ui = translator(next.lang === 'zh' ? 'zh' : 'en')
+}
+
 const manualDraft = {
   appId: '',
   appSecret: '',
@@ -375,19 +404,19 @@ function syncCountdownTimer(): void {
     countdownTimer = setInterval(() => {
       const node = document.getElementById('qr-countdown')
       if (!node || !state?.qr.expiresAt) return
-      node.textContent = `Expires in ${formatRemaining(state.qr.expiresAt)}`
+      node.textContent = tx('qr.expiresIn', { time: formatRemaining(state.qr.expiresAt) })
     }, 1000)
   }
 }
 
 function wsBadge(ws: WsStatusSnapshot): HTMLElement {
   const map: Record<WsStatusSnapshot['phase'], { cls: string; label: string }> = {
-    connected: { cls: 'badge badge-success', label: 'WS: Connected' },
-    connecting: { cls: 'badge badge-accent', label: 'WS: Connecting' },
-    reconnecting: { cls: 'badge badge-warning', label: `WS: Reconnecting (#${ws.reconnectAttempt})` },
-    disabled: { cls: 'badge badge-neutral', label: 'WS: Off' },
-    disconnected: { cls: 'badge badge-neutral', label: 'WS: Disconnected' },
-    error: { cls: 'badge badge-danger', label: 'WS: Error' }
+    connected: { cls: 'badge badge-success', label: tx('ws.connected') },
+    connecting: { cls: 'badge badge-accent', label: tx('ws.connecting') },
+    reconnecting: { cls: 'badge badge-warning', label: tx('ws.reconnecting', { n: ws.reconnectAttempt }) },
+    disabled: { cls: 'badge badge-neutral', label: tx('ws.disabled') },
+    disconnected: { cls: 'badge badge-neutral', label: tx('ws.disconnected') },
+    error: { cls: 'badge badge-danger', label: tx('ws.error') }
   }
   const info = map[ws.phase] ?? map.disconnected
   return el('span', { class: info.cls }, info.label)
@@ -396,7 +425,7 @@ function wsBadge(ws: WsStatusSnapshot): HTMLElement {
 function levelBadge(level: ReminderLevel): HTMLElement {
   const cls =
     level === 'phone' ? 'badge badge-danger' : level === 'urgent' ? 'badge badge-warning' : 'badge badge-accent'
-  return el('span', { class: cls }, level)
+  return el('span', { class: cls }, tx(`level.${level}`))
 }
 
 function statusBadge(status: DeliveryRecord['status']): HTMLElement {
@@ -408,7 +437,7 @@ function statusBadge(status: DeliveryRecord['status']): HTMLElement {
         : status === 'deduped'
           ? 'badge badge-neutral'
           : 'badge badge-danger'
-  return el('span', { class: cls }, status)
+  return el('span', { class: cls }, tx(`delivery.${status}`))
 }
 
 function replyStatusBadge(status: ReplyRecord['status']): HTMLElement {
@@ -420,7 +449,7 @@ function replyStatusBadge(status: ReplyRecord['status']): HTMLElement {
         : status === 'rejected'
           ? 'badge badge-warning'
           : 'badge badge-danger'
-  return el('span', { class: cls }, status)
+  return el('span', { class: cls }, tx(`reply.status.${status}`))
 }
 
 function openExternalUrl(url: string): void {
@@ -435,7 +464,7 @@ function renderMainTabs(): HTMLElement {
   const recordsBtn = el(
     'button',
     { class: mainTab === 'records' ? 'main-tab active' : 'main-tab' },
-    '记录 / Records'
+    tx('tab.records')
   )
   recordsBtn.addEventListener('click', () => {
     mainTab = 'records'
@@ -446,7 +475,7 @@ function renderMainTabs(): HTMLElement {
   const settingsBtn = el(
     'button',
     { class: mainTab === 'settings' ? 'main-tab active' : 'main-tab' },
-    '设置 / Settings'
+    tx('tab.settings')
   )
   settingsBtn.addEventListener('click', () => {
     mainTab = 'settings'
@@ -454,19 +483,19 @@ function renderMainTabs(): HTMLElement {
     render()
   })
 
-  return el('nav', { class: 'main-tabs', 'aria-label': 'Feishu Notify views' }, recordsBtn, settingsBtn)
+  return el('nav', { class: 'main-tabs', 'aria-label': tx('tab.aria') }, recordsBtn, settingsBtn)
 }
 
 function renderCompactStatusStrip(s: PluginStateSnapshot): HTMLElement {
   const connBadge = s.configured
-    ? el('span', { class: 'badge badge-success' }, 'Connected')
-    : el('span', { class: 'badge badge-warning' }, 'Not connected')
+    ? el('span', { class: 'badge badge-success' }, tx('status.connected'))
+    : el('span', { class: 'badge badge-warning' }, tx('status.notConnected'))
 
   return el(
     'div',
     { class: 'status-strip' },
     el('div', { class: 'row' }, connBadge, wsBadge(s.ws)),
-    el('span', { class: 'muted' }, s.domain === 'lark' ? 'Lark' : 'Feishu')
+    el('span', { class: 'muted' }, s.domain === 'lark' ? tx('domain.lark') : tx('domain.feishu'))
   )
 }
 
@@ -474,7 +503,7 @@ function renderReplyHistoryCard(s: PluginStateSnapshot): HTMLElement {
   const header = el(
     'div',
     { class: 'card-header' },
-    el('h2', { class: 'card-title' }, 'Needs you Replies'),
+    el('h2', { class: 'card-title' }, tx('replies.title')),
     el('span', { class: 'muted' }, `${s.replyHistory.length} / 10`)
   )
 
@@ -483,7 +512,7 @@ function renderReplyHistoryCard(s: PluginStateSnapshot): HTMLElement {
       'section',
       { class: 'card' },
       header,
-      el('div', { class: 'muted' }, 'No Needs you replies received from Feishu yet.')
+      el('div', { class: 'muted' }, tx('replies.empty'))
     )
   }
 
@@ -497,7 +526,7 @@ function renderReplyHistoryCard(s: PluginStateSnapshot): HTMLElement {
         { class: 'row' },
         el('span', { class: 'badge badge-accent' }, `#${item.itemNumber}`),
         replyStatusBadge(item.status),
-        el('span', { class: 'muted' }, item.source)
+        el('span', { class: 'muted' }, tx(`reply.source.${item.source}`))
       ),
       el('span', { class: 'muted' }, formatTime(item.timestamp))
     )
@@ -515,7 +544,7 @@ function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
   const header = el(
     'div',
     { class: 'card-header' },
-    el('h2', { class: 'card-title' }, 'Recent Deliveries'),
+    el('h2', { class: 'card-title' }, tx('history.title')),
     el('span', { class: 'muted' }, `${s.history.length} / 20`)
   )
 
@@ -524,7 +553,7 @@ function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
       'section',
       { class: 'card' },
       header,
-      el('div', { class: 'muted' }, 'No reminders sent yet.')
+      el('div', { class: 'muted' }, tx('history.empty'))
     )
   }
 
@@ -534,7 +563,7 @@ function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
       'div',
       { class: 'row-between' },
       el('div', { class: 'row' }, levelBadge(item.level), statusBadge(item.status)),
-      el('span', { class: 'muted' }, `${formatTime(item.timestamp)} · ${item.source}`)
+      el('span', { class: 'muted' }, `${formatTime(item.timestamp)} · ${tx(`source.${item.source}`)}`)
     )
     const row = el('div', { class: 'history-item' }, topRow, el('div', {}, item.title))
     if (item.error) {
@@ -548,34 +577,56 @@ function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
 
 function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
   const connBadge = s.configured
-    ? el('span', { class: 'badge badge-success' }, 'Connected')
-    : el('span', { class: 'badge badge-warning' }, 'Not connected')
+    ? el('span', { class: 'badge badge-success' }, tx('status.connected'))
+    : el('span', { class: 'badge badge-warning' }, tx('status.notConnected'))
 
-  const header = el('div', { class: 'card-header' }, el('h2', { class: 'card-title' }, 'Connection & Watchers'), connBadge)
+  const header = el('div', { class: 'card-header' }, el('h2', { class: 'card-title' }, tx('conn.title')), connBadge)
 
   const kv = el(
     'div',
     { class: 'kv-grid' },
-    el('span', { class: 'muted' }, 'Domain'),
-    el('span', {}, s.domain === 'lark' ? 'Lark (International)' : 'Feishu (China)'),
-    el('span', { class: 'muted' }, 'App ID'),
+    el('span', { class: 'muted' }, tx('conn.domain')),
+    el('span', {}, s.domain === 'lark' ? tx('conn.domainLark') : tx('conn.domainFeishu')),
+    el('span', { class: 'muted' }, tx('conn.appId')),
     el('span', { class: 'mono' }, s.appIdMasked || '—'),
-    el('span', { class: 'muted' }, 'App Secret'),
-    el('span', { class: 'muted' }, s.hasAppSecret ? 'Stored in Orca keychain (hidden)' : 'Not set'),
-    el('span', { class: 'muted' }, 'Recipient'),
+    el('span', { class: 'muted' }, tx('conn.appSecret')),
+    el('span', { class: 'muted' }, s.hasAppSecret ? tx('conn.secretStored') : tx('conn.notSet')),
+    el('span', { class: 'muted' }, tx('conn.recipient')),
     el('span', { class: 'mono' }, s.recipientOpenId || '—'),
-    el('span', { class: 'muted' }, 'Outbox'),
+    el('span', { class: 'muted' }, tx('conn.outbox')),
     el('span', { class: 'mono' }, s.outboxDir)
   )
 
-  const scanBtn = el('button', {}, 'Scan Outbox Now')
+  const outboxHint = el(
+    'div',
+    { class: 'muted' },
+    tx('conn.outboxHint', {
+      n: s.scanIntervalSeconds,
+      days: s.retentionDays > 0 ? tx('conn.keepDays', { n: s.retentionDays }) : tx('conn.keepForever')
+    })
+  )
+
+  const languageSelect = el('select', { 'aria-label': tx('conn.language') })
+  for (const option of LANGUAGE_SETTINGS) {
+    languageSelect.append(el('option', { value: option }, tx(`lang.${option}`)))
+  }
+  languageSelect.value = s.language
+  languageSelect.disabled = busyAction
+  languageSelect.addEventListener('change', () => {
+    const language = languageSelect.value as LanguageSetting
+    void runAction(async () => {
+      setState(await orca.plugin.request('settings.setLanguage', { language }))
+    })
+  })
+
+  const scanBtn = el('button', {}, tx('conn.scanNow'))
   scanBtn.disabled = busyAction
   scanBtn.addEventListener('click', () => {
     void runAction(async () => {
       const res = await orca.plugin.request('outbox.scanNow')
       feedback = {
         tone: 'success',
-        text: res.processed > 0 ? `Processed ${res.processed} outbox file(s).` : 'Outbox is empty.'
+        text: res.processed > 0 ? tx('conn.scanProcessed', { n: res.processed }) : tx('conn.scanEmpty')
       }
     })
   })
@@ -586,13 +637,8 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
   needsYouCheckbox.addEventListener('change', () => {
     const enabled = needsYouCheckbox.checked
     void runAction(async () => {
-      state = await orca.plugin.request('settings.setNeedsYou', { enabled })
-      feedback = {
-        tone: 'success',
-        text: enabled
-          ? `Auto-push Needs you enabled for "${s.needsYouBotName}".`
-          : 'Auto-push Needs you disabled.'
-      }
+      setState(await orca.plugin.request('settings.setNeedsYou', { enabled }))
+      feedback = { tone: 'success', text: enabled ? tx('conn.autoPushOn') : tx('conn.autoPushOff') }
     })
   })
 
@@ -602,13 +648,8 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
   replyCheckbox.addEventListener('change', () => {
     const enabled = replyCheckbox.checked
     void runAction(async () => {
-      state = await orca.plugin.request('settings.setReplyEnabled', { enabled })
-      feedback = {
-        tone: 'success',
-        text: enabled
-          ? 'Reply to Needs you from Feishu enabled.'
-          : 'Reply to Needs you from Feishu disabled.'
-      }
+      setState(await orca.plugin.request('settings.setReplyEnabled', { enabled }))
+      feedback = { tone: 'success', text: enabled ? tx('conn.replyOn') : tx('conn.replyOff') }
     })
   })
 
@@ -630,17 +671,17 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
     }
   }
 
-  const refreshBotsBtn = el('button', {}, 'Refresh Bots')
+  const refreshBotsBtn = el('button', {}, tx('conn.refreshBots'))
   refreshBotsBtn.disabled = busyAction
   refreshBotsBtn.addEventListener('click', () => {
     void runAction(async () => {
-      state = await orca.plugin.request('bots.refresh')
+      setState(await orca.plugin.request('bots.refresh'))
     })
   })
 
   const botListEl = el('div', { class: 'row' })
   if (botNames.length === 0) {
-    botListEl.append(el('span', { class: 'muted' }, 'No Orca bots found.'))
+    botListEl.append(el('span', { class: 'muted' }, tx('conn.noBots')))
   } else {
     for (const botName of botNames) {
       const checked = s.selectedBots.some((b) => b.toLowerCase() === botName.toLowerCase())
@@ -652,7 +693,7 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
           ? [...s.selectedBots.filter((b) => b.toLowerCase() !== botName.toLowerCase()), botName]
           : s.selectedBots.filter((b) => b.toLowerCase() !== botName.toLowerCase())
         void runAction(async () => {
-          state = await orca.plugin.request('settings.setSelectedBots', { bots: next })
+          setState(await orca.plugin.request('settings.setSelectedBots', { bots: next }))
         })
       })
       botListEl.append(el('label', { class: 'switch-label' }, cb, botName))
@@ -664,23 +705,25 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
     { class: 'card' },
     header,
     kv,
+    outboxHint,
     el(
       'div',
       { class: 'row-between' },
-      el('label', { class: 'switch-label' }, needsYouCheckbox, 'Auto-push Needs you'),
+      el('label', { class: 'switch-label' }, needsYouCheckbox, tx('conn.autoPush')),
       scanBtn
     ),
-    el('label', { class: 'switch-label' }, replyCheckbox, '在飞书回复 Needs you (WebSocket)'),
+    el('label', { class: 'switch-label' }, replyCheckbox, tx('conn.replyToggle')),
     el(
       'div',
       { class: 'field' },
-      el('div', { class: 'row-between' }, el('label', {}, 'Watched Bots (Needs you & Reply)'), refreshBotsBtn),
+      el('div', { class: 'row-between' }, el('label', {}, tx('conn.watchedBots')), refreshBotsBtn),
       botListEl
-    )
+    ),
+    el('div', { class: 'field' }, el('label', {}, tx('conn.language')), languageSelect)
   )
 
   if (s.needsYouLastError) {
-    card.append(el('div', { class: 'banner warning' }, `Needs you watcher: ${s.needsYouLastError}`))
+    card.append(el('div', { class: 'banner warning' }, tx('conn.needsYouError', { error: s.needsYouLastError })))
   }
   return card
 }
@@ -690,51 +733,51 @@ function renderReplySelfCheckCard(s: PluginStateSnapshot): HTMLElement {
   const eventUrl = s.appId ? `${consoleBase}/app/${encodeURIComponent(s.appId)}/event` : `${consoleBase}/app`
   const authUrl = s.appId ? `${consoleBase}/app/${encodeURIComponent(s.appId)}/auth` : `${consoleBase}/app`
 
-  const reconnectBtn = el('button', {}, 'Reconnect WS')
+  const reconnectBtn = el('button', {}, tx('check.reconnect'))
   reconnectBtn.disabled = busyAction || !s.configured || !s.replyEnabled
   reconnectBtn.addEventListener('click', () => {
     void runAction(async () => {
-      state = await orca.plugin.request('ws.reconnect')
-      feedback = { tone: 'success', text: 'WebSocket reconnection triggered.' }
+      setState(await orca.plugin.request('ws.reconnect'))
+      feedback = { tone: 'success', text: tx('check.reconnected') }
     })
   })
 
-  const openEventsBtn = el('button', { class: 'link-btn' }, 'Open Events & Callbacks ↗')
+  const openEventsBtn = el('button', { class: 'link-btn' }, tx('check.openEvents'))
   openEventsBtn.addEventListener('click', () => openExternalUrl(eventUrl))
 
-  const openAuthBtn = el('button', { class: 'link-btn' }, 'Open Permissions ↗')
+  const openAuthBtn = el('button', { class: 'link-btn' }, tx('check.openAuth'))
   openAuthBtn.addEventListener('click', () => openExternalUrl(authUrl))
 
   const header = el(
     'div',
     { class: 'card-header' },
-    el('h2', { class: 'card-title' }, 'Reply Self-Check (回复功能自检)'),
+    el('h2', { class: 'card-title' }, tx('check.title')),
     wsBadge(s.ws)
   )
 
   const kv = el(
     'div',
     { class: 'kv-grid' },
-    el('span', { class: 'muted' }, 'Last Event'),
-    el('span', {}, s.ws.lastEventAt ? formatTime(s.ws.lastEventAt) : 'Never'),
-    el('span', { class: 'muted' }, 'Connected At'),
+    el('span', { class: 'muted' }, tx('check.lastEvent')),
+    el('span', {}, s.ws.lastEventAt ? formatTime(s.ws.lastEventAt) : tx('check.never')),
+    el('span', { class: 'muted' }, tx('check.connectedAt')),
     el('span', {}, s.ws.lastConnectedAt ? formatTime(s.ws.lastConnectedAt) : '—')
   )
 
   const checklist = el(
     'div',
     { class: 'banner' },
-    el('div', { style: 'font-weight: 600;' }, 'Open Platform Checklist (for existing apps):'),
-    el('div', { class: 'muted' }, '1. Permissions: enable im:message.p2p_msg:readonly (for quoted text replies).'),
-    el('div', { class: 'muted' }, '2. Events & Callbacks: choose "Use long connection (WebSocket)".'),
-    el('div', { class: 'muted' }, '3. Subscribe to event im.message.receive_v1 and callback card.action.trigger.'),
-    el('div', { class: 'muted' }, '4. Create & publish a new app version so changes take effect.'),
+    el('div', { style: 'font-weight: 600;' }, tx('check.listTitle')),
+    el('div', { class: 'muted' }, tx('check.step1')),
+    el('div', { class: 'muted' }, tx('check.step2')),
+    el('div', { class: 'muted' }, tx('check.step3')),
+    el('div', { class: 'muted' }, tx('check.step4')),
     el('div', { class: 'row' }, openAuthBtn, openEventsBtn)
   )
 
   const card = el('section', { class: 'card' }, header, kv, el('div', { class: 'row' }, reconnectBtn), checklist)
   if (s.ws.lastError) {
-    card.append(el('div', { class: 'banner warning' }, `Last WS error: ${s.ws.lastError}`))
+    card.append(el('div', { class: 'banner warning' }, tx('check.lastWsError', { error: s.ws.lastError })))
   }
   return card
 }
@@ -742,10 +785,10 @@ function renderReplySelfCheckCard(s: PluginStateSnapshot): HTMLElement {
 function renderQrTab(qr: QrSessionState): HTMLElement {
   const wrap = el('div', { class: 'field' })
 
-  const domainSelect = el('select', { 'aria-label': 'Feishu or Lark domain' })
+  const domainSelect = el('select', { 'aria-label': tx('qr.domainAria') })
   domainSelect.append(
-    el('option', { value: 'feishu' }, 'Feishu (accounts.feishu.cn)'),
-    el('option', { value: 'lark' }, 'Lark (accounts.larksuite.com)')
+    el('option', { value: 'feishu' }, tx('qr.optFeishu')),
+    el('option', { value: 'lark' }, tx('qr.optLark'))
   )
   domainSelect.value = selectedQrDomain
   domainSelect.addEventListener('change', () => {
@@ -754,7 +797,7 @@ function renderQrTab(qr: QrSessionState): HTMLElement {
 
   const isPolling = qr.phase === 'starting' || qr.phase === 'ready' || qr.phase === 'domain_switched'
 
-  const startBtn = el('button', { class: 'primary' }, isPolling ? 'Regenerate QR Code' : 'Generate QR Code')
+  const startBtn = el('button', { class: 'primary' }, isPolling ? tx('qr.regenerate') : tx('qr.generate'))
   startBtn.disabled = busyAction
   startBtn.addEventListener('click', () => {
     void runAction(async () => {
@@ -764,7 +807,7 @@ function renderQrTab(qr: QrSessionState): HTMLElement {
     })
   })
 
-  const cancelBtn = el('button', {}, 'Cancel')
+  const cancelBtn = el('button', {}, tx('common.cancel'))
   cancelBtn.disabled = busyAction || !isPolling
   cancelBtn.addEventListener('click', () => {
     void runAction(async () => {
@@ -774,7 +817,7 @@ function renderQrTab(qr: QrSessionState): HTMLElement {
   })
 
   wrap.append(
-    el('div', { class: 'field' }, el('label', {}, 'Region'), domainSelect),
+    el('div', { class: 'field' }, el('label', {}, tx('qr.region')), domainSelect),
     el('div', { class: 'row' }, startBtn, cancelBtn)
   )
 
@@ -782,15 +825,15 @@ function renderQrTab(qr: QrSessionState): HTMLElement {
     const img = el('img', {
       class: 'qr-img',
       src: qr.qrSvgDataUri,
-      alt: 'Feishu App Registration QR Code'
+      alt: tx('qr.imgAlt')
     })
-    const countdown = el('div', { class: 'muted', id: 'qr-countdown' }, `Expires in ${formatRemaining(qr.expiresAt)}`)
+    const countdown = el('div', { class: 'muted', id: 'qr-countdown' }, tx('qr.expiresIn', { time: formatRemaining(qr.expiresAt) }))
     const qrBox = el(
       'div',
       { class: 'qr-box' },
       el('div', { class: 'qr-img-wrap' }, img),
       countdown,
-      qr.userCode ? el('div', { class: 'mono muted' }, `Code: ${qr.userCode}`) : null
+      qr.userCode ? el('div', { class: 'mono muted' }, tx('qr.code', { code: qr.userCode })) : null
     )
     wrap.append(qrBox)
   }
@@ -809,7 +852,9 @@ function renderQrTab(qr: QrSessionState): HTMLElement {
     el(
       'div',
       { class: 'muted' },
-      'Pre-requested scopes & events: im:message, im:message:send_as_bot, im:message.p2p_msg:readonly, im:message.urgent, im:message.urgent:sms, im:message.urgent:phone, im.message.receive_v1, card.action.trigger.'
+      tx('qr.scopes', {
+        list: 'im:message, im:message:send_as_bot, im:message.p2p_msg:readonly, im:message.urgent, im:message.urgent:sms, im:message.urgent:phone, im.message.receive_v1, card.action.trigger'
+      })
     )
   )
 
@@ -823,10 +868,10 @@ function renderManualTab(s: PluginStateSnapshot): HTMLElement {
     manualDraft.initializedFromState = true
   }
 
-  const domainSelect = el('select', { 'aria-label': 'Domain' })
+  const domainSelect = el('select', { 'aria-label': tx('manual.domain') })
   domainSelect.append(
-    el('option', { value: 'feishu' }, 'Feishu (open.feishu.cn)'),
-    el('option', { value: 'lark' }, 'Lark (open.larksuite.com)')
+    el('option', { value: 'feishu' }, tx('manual.optFeishu')),
+    el('option', { value: 'lark' }, tx('manual.optLark'))
   )
   domainSelect.value = manualDraft.domain
   domainSelect.addEventListener('change', () => {
@@ -835,7 +880,7 @@ function renderManualTab(s: PluginStateSnapshot): HTMLElement {
 
   const appIdInput = el('input', {
     type: 'text',
-    placeholder: s.appIdMasked ? `Current: ${s.appIdMasked}` : 'cli_xxxxxxxxxxxxxxxx',
+    placeholder: s.appIdMasked ? tx('manual.currentAppId', { id: s.appIdMasked }) : 'cli_xxxxxxxxxxxxxxxx',
     autocomplete: 'off'
   })
   appIdInput.value = manualDraft.appId
@@ -845,9 +890,7 @@ function renderManualTab(s: PluginStateSnapshot): HTMLElement {
 
   const appSecretInput = el('input', {
     type: 'password',
-    placeholder: s.hasAppSecret
-      ? 'Saved in keychain — leave blank to keep'
-      : 'Enter Feishu App Secret',
+    placeholder: s.hasAppSecret ? tx('manual.secretSaved') : tx('manual.secretEnter'),
     autocomplete: 'new-password'
   })
   appSecretInput.value = manualDraft.appSecret
@@ -865,57 +908,57 @@ function renderManualTab(s: PluginStateSnapshot): HTMLElement {
     manualDraft.recipientOpenId = recipientInput.value
   })
 
-  const saveBtn = el('button', { class: 'primary' }, 'Save Configuration')
+  const saveBtn = el('button', { class: 'primary' }, tx('manual.save'))
   saveBtn.disabled = busyAction
   saveBtn.addEventListener('click', () => {
     void runAction(async () => {
-      state = await orca.plugin.request('config.saveManual', buildManualConfigInput(manualDraft))
+      setState(await orca.plugin.request('config.saveManual', buildManualConfigInput(manualDraft)))
       manualDraft.appSecret = ''
-      feedback = { tone: 'success', text: 'Configuration saved securely.' }
+      feedback = { tone: 'success', text: tx('manual.saved') }
     })
   })
 
-  const clearBtn = el('button', { class: 'danger' }, 'Disconnect')
+  const clearBtn = el('button', { class: 'danger' }, tx('manual.disconnect'))
   clearBtn.disabled = busyAction || (!s.configured && !s.hasAppSecret)
   clearBtn.addEventListener('click', () => {
     void runAction(async () => {
-      state = await orca.plugin.request('config.clear')
+      setState(await orca.plugin.request('config.clear'))
       manualDraft.appId = ''
       manualDraft.appSecret = ''
       manualDraft.recipientOpenId = ''
-      feedback = { tone: 'warning', text: 'Disconnected and cleared stored credentials.' }
+      feedback = { tone: 'warning', text: tx('manual.disconnected') }
     })
   })
 
   const openIdGuide = el(
     'div',
     { class: 'banner' },
-    el('div', { style: 'font-weight: 600;' }, 'How to find your recipient open_id (ou_...):'),
-    el('div', { class: 'muted' }, '1. Recommended: Scan QR automatically captures your open_id.'),
-    el('div', { class: 'muted' }, '2. Feishu API Explorer: open.feishu.cn/api-explorer → Contact → batch_get_id with your email or mobile.'),
-    el('div', { class: 'muted' }, '3. Or run `lark-cli auth status` if installed.')
+    el('div', { style: 'font-weight: 600;' }, tx('manual.openIdTitle')),
+    el('div', { class: 'muted' }, tx('manual.openId1')),
+    el('div', { class: 'muted' }, tx('manual.openId2')),
+    el('div', { class: 'muted' }, tx('manual.openId3'))
   )
 
   return el(
     'div',
     { class: 'field' },
-    el('div', { class: 'field' }, el('label', {}, 'Domain'), domainSelect),
-    el('div', { class: 'field' }, el('label', {}, 'App ID'), appIdInput),
-    el('div', { class: 'field' }, el('label', {}, 'App Secret'), appSecretInput),
-    el('div', { class: 'field' }, el('label', {}, 'Recipient open_id'), recipientInput),
+    el('div', { class: 'field' }, el('label', {}, tx('manual.domain')), domainSelect),
+    el('div', { class: 'field' }, el('label', {}, tx('manual.appId')), appIdInput),
+    el('div', { class: 'field' }, el('label', {}, tx('manual.appSecret')), appSecretInput),
+    el('div', { class: 'field' }, el('label', {}, tx('manual.recipient')), recipientInput),
     el('div', { class: 'row' }, saveBtn, clearBtn),
     openIdGuide
   )
 }
 
 function renderSetupCard(s: PluginStateSnapshot): HTMLElement {
-  const qrTabBtn = el('button', { class: setupTab === 'qr' ? 'tab active' : 'tab' }, 'Scan QR')
+  const qrTabBtn = el('button', { class: setupTab === 'qr' ? 'tab active' : 'tab' }, tx('setup.qrTab'))
   qrTabBtn.addEventListener('click', () => {
     setupTab = 'qr'
     render()
   })
 
-  const manualTabBtn = el('button', { class: setupTab === 'manual' ? 'tab active' : 'tab' }, 'Manual Setup')
+  const manualTabBtn = el('button', { class: setupTab === 'manual' ? 'tab active' : 'tab' }, tx('setup.manualTab'))
   manualTabBtn.addEventListener('click', () => {
     setupTab = 'manual'
     render()
@@ -924,7 +967,7 @@ function renderSetupCard(s: PluginStateSnapshot): HTMLElement {
   const tabs = el('div', { class: 'tabs' }, qrTabBtn, manualTabBtn)
   const body = setupTab === 'qr' ? renderQrTab(s.qr) : renderManualTab(s)
 
-  return el('section', { class: 'card' }, el('h2', { class: 'card-title' }, 'App Setup'), tabs, body)
+  return el('section', { class: 'card' }, el('h2', { class: 'card-title' }, tx('setup.title')), tabs, body)
 }
 
 function renderTestCard(s: PluginStateSnapshot): HTMLElement {
@@ -935,26 +978,27 @@ function renderTestCard(s: PluginStateSnapshot): HTMLElement {
         'notify.test',
         buildTestRequestInput(level, confirmed)
       )
+      const levelText = tx(`level.${level}`)
       if (record.status === 'sent') {
-        feedback = { tone: 'success', text: `Test (${level}) sent successfully.` }
+        feedback = { tone: 'success', text: tx('test.sent', { level: levelText }) }
       } else if (record.status === 'partial') {
-        feedback = { tone: 'warning', text: record.error ?? `Card sent, but ${level} escalation failed.` }
+        feedback = { tone: 'warning', text: record.error ?? tx('test.partial', { level: levelText }) }
       } else {
-        feedback = { tone: 'error', text: record.error ?? `Test (${level}) failed.` }
+        feedback = { tone: 'error', text: record.error ?? tx('test.failed', { level: levelText }) }
       }
-      state = await orca.plugin.request('state.get')
+      setState(await orca.plugin.request('state.get'))
     })
   }
 
-  const normalBtn = el('button', { class: 'primary' }, 'Send Test Message')
+  const normalBtn = el('button', { class: 'primary' }, tx('test.normal'))
   normalBtn.disabled = busyAction || !s.configured
   normalBtn.addEventListener('click', () => triggerTest('normal'))
 
-  const urgentBtn = el('button', { class: 'warning' }, 'Test In-App Urgent')
+  const urgentBtn = el('button', { class: 'warning' }, tx('test.urgent'))
   urgentBtn.disabled = busyAction || !s.configured
   urgentBtn.addEventListener('click', () => triggerTest('urgent'))
 
-  const phoneBtn = el('button', { class: 'danger' }, 'Test Phone Urgent')
+  const phoneBtn = el('button', { class: 'danger' }, tx('test.phone'))
   phoneBtn.disabled = busyAction || !s.configured
   phoneBtn.addEventListener('click', () => {
     phoneConfirmOpen = true
@@ -964,16 +1008,16 @@ function renderTestCard(s: PluginStateSnapshot): HTMLElement {
   const card = el(
     'section',
     { class: 'card' },
-    el('h2', { class: 'card-title' }, 'Test Reminders'),
+    el('h2', { class: 'card-title' }, tx('test.title')),
     el('div', { class: 'row' }, normalBtn, urgentBtn, phoneBtn)
   )
 
   if (phoneConfirmOpen) {
-    const confirmBtn = el('button', { class: 'danger' }, 'Confirm Phone Call')
+    const confirmBtn = el('button', { class: 'danger' }, tx('test.confirmPhone'))
     confirmBtn.disabled = busyAction
     confirmBtn.addEventListener('click', () => triggerTest('phone', true))
 
-    const cancelConfirmBtn = el('button', {}, 'Cancel')
+    const cancelConfirmBtn = el('button', {}, tx('common.cancel'))
     cancelConfirmBtn.addEventListener('click', () => {
       phoneConfirmOpen = false
       render()
@@ -986,7 +1030,7 @@ function renderTestCard(s: PluginStateSnapshot): HTMLElement {
         el(
           'div',
           {},
-          'This will send a card and immediately place a Feishu Phone Urgent call to your recipient open_id. Phone buzz consumes enterprise quota.'
+          tx('test.phoneWarning')
         ),
         el('div', { class: 'row' }, confirmBtn, cancelConfirmBtn)
       )
@@ -1006,7 +1050,7 @@ function render(): void {
   root.replaceChildren()
 
   if (!state) {
-    root.append(el('div', { class: 'container' }, el('div', { class: 'card' }, 'Loading Feishu Notify...')))
+    root.append(el('div', { class: 'container' }, el('div', { class: 'card' }, tx('panel.loading'))))
     return
   }
 
@@ -1057,7 +1101,7 @@ function init(): void {
   render()
 
   orca.plugin.on('state.changed', (next: PluginStateSnapshot) => {
-    state = next
+    setState(next)
     render()
   })
 
@@ -1076,10 +1120,16 @@ function init(): void {
     }
   })
 
-  void orca.plugin
-    .request('state.get')
+  // Let the worker follow Orca's UI language when the language setting is `auto`.
+  const locale = orcaLocale()
+  const ready = locale
+    ? orca.plugin.request('ui.reportLocale', { locale }).catch(() => undefined)
+    : Promise.resolve(undefined)
+
+  void ready
+    .then(() => orca.plugin.request('state.get'))
     .then((initial: PluginStateSnapshot) => {
-      state = initial
+      setState(initial)
       selectedQrDomain = initial.domain
       if (!tabInitialized) {
         tabInitialized = true
@@ -1090,7 +1140,7 @@ function init(): void {
     .catch((err: unknown) => {
       feedback = {
         tone: 'error',
-        text: `Failed to connect to Feishu Notify worker: ${err instanceof Error ? err.message : String(err)}`
+        text: tx('panel.workerError', { error: err instanceof Error ? err.message : String(err) })
       }
       render()
     })

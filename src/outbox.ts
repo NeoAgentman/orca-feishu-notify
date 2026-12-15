@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import type { DeliveryRecord, ReminderLevel, ReminderPayload } from './protocol'
 import { isValidHttpUrl } from './feishu-client'
+import { defaultTranslate, type Translate } from './i18n'
 
 export const DEFAULT_OUTBOX_DIR = '~/.feishu-notify/outbox'
 
@@ -24,32 +25,32 @@ export type PayloadValidationResult =
   | { ok: true; payload: ReminderPayload }
   | { ok: false; error: string }
 
-export function validateReminderPayload(raw: unknown): PayloadValidationResult {
+export function validateReminderPayload(
+  raw: unknown,
+  t: Translate = defaultTranslate
+): PayloadValidationResult {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ok: false, error: 'Reminder JSON must be an object.' }
+    return { ok: false, error: t('outbox.notObject') }
   }
 
   const obj = raw as Record<string, unknown>
 
   if (typeof obj.level !== 'string' || !VALID_LEVELS.has(obj.level)) {
-    return {
-      ok: false,
-      error: `Invalid "level": expected "normal", "urgent", or "phone".`
-    }
+    return { ok: false, error: t('outbox.badLevel') }
   }
 
   if (typeof obj.title !== 'string' || !obj.title.trim()) {
-    return { ok: false, error: 'Missing or empty "title" string.' }
+    return { ok: false, error: t('outbox.badTitle') }
   }
 
   if (typeof obj.body !== 'string') {
-    return { ok: false, error: 'Missing "body" string.' }
+    return { ok: false, error: t('outbox.badBody') }
   }
 
   let url: string | undefined
   if (obj.url !== undefined && obj.url !== null && obj.url !== '') {
     if (typeof obj.url !== 'string' || !isValidHttpUrl(obj.url.trim())) {
-      return { ok: false, error: 'Invalid "url": must be an http:// or https:// URL.' }
+      return { ok: false, error: t('outbox.badUrl') }
     }
     url = obj.url.trim()
   }
@@ -57,7 +58,7 @@ export function validateReminderPayload(raw: unknown): PayloadValidationResult {
   let dedupeKey: string | undefined
   if (obj.dedupeKey !== undefined && obj.dedupeKey !== null && obj.dedupeKey !== '') {
     if (typeof obj.dedupeKey !== 'string' || !obj.dedupeKey.trim()) {
-      return { ok: false, error: 'Invalid "dedupeKey": must be a non-empty string.' }
+      return { ok: false, error: t('outbox.badDedupeKey') }
     }
     dedupeKey = obj.dedupeKey.trim()
   }
@@ -65,7 +66,7 @@ export function validateReminderPayload(raw: unknown): PayloadValidationResult {
   let from: string | undefined
   if (obj.from !== undefined && obj.from !== null && obj.from !== '') {
     if (typeof obj.from !== 'string' || !obj.from.trim()) {
-      return { ok: false, error: 'Invalid "from": must be a non-empty string.' }
+      return { ok: false, error: t('outbox.badFrom') }
     }
     from = obj.from.trim()
   }
@@ -158,6 +159,8 @@ export interface OutboxScanOptions {
    * lock). Kept by the caller so a later scan only retries the move and never re-sends.
    */
   dispatched?: Map<string, 'sent' | 'failed'>
+  /** Translator for error messages; defaults to English. */
+  translate?: Translate
   /** Test hook for the rename used to archive files. */
   renameFn?: RenameFn
 }
@@ -174,6 +177,7 @@ export interface OutboxScanResult {
 export async function scanOutboxOnce(options: OutboxScanOptions): Promise<OutboxScanResult> {
   const dir = expandHomeDir(options.outboxDir)
   const nowFn = options.nowFn ?? Date.now
+  const t = options.translate ?? defaultTranslate
 
   let entries: string[]
   try {
@@ -250,7 +254,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
         }
       }
       pendingParse.delete(filename)
-      const errorMsg = `Malformed JSON: ${err instanceof Error ? err.message : String(err)}`
+      const errorMsg = t('outbox.malformed', { error: err instanceof Error ? err.message : String(err) })
       const movedPath = await moveFileSafely(filePath, failedDir, nowFn, options.renameFn)
       await writeFile(
         `${movedPath}.error.json`,
@@ -262,7 +266,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
       continue
     }
 
-    const validation = validateReminderPayload(parsed)
+    const validation = validateReminderPayload(parsed, t)
     if (!validation.ok) {
       const movedPath = await moveFileSafely(filePath, failedDir, nowFn, options.renameFn)
       await writeFile(
@@ -303,7 +307,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
             failedAt: new Date(nowFn()).toISOString(),
             status: record.status,
             ...(record.messageId ? { messageId: record.messageId } : {}),
-            error: record.error ?? 'Delivery failed'
+            error: record.error ?? t('outbox.deliveryFailed')
           },
           null,
           2

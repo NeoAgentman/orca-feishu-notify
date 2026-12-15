@@ -103,7 +103,7 @@ describe('outbox watcher', () => {
     await writeFile(join(dir, '.tmp-x.json'), JSON.stringify({ level: 'normal', title: 'Hi', body: 'B' }), 'utf8')
     await rename(join(dir, '.tmp-x.json'), join(dir, 'x.json'))
 
-    await waitFor(async () => (await readdir(join(dir, 'sent')).catch(() => [])).includes('x.json'))
+    await waitFor(async () => (await readdir(join(dir, 'sent')).catch((): string[] => [])).includes('x.json'))
     assert.deepEqual(sent, ['x.json'])
   })
 

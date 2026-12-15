@@ -1,6 +1,7 @@
 // Feishu / Lark Open API client for sending reminder cards and urgent/phone buzzes.
 import type { FeishuDomain, ReminderLevel, ReminderPayload } from './protocol'
 import type { FetchLike } from './qr-auth'
+import { defaultTranslate, type Translate } from './i18n'
 
 export const OPEN_API_BASE_URLS: Record<FeishuDomain, string> = {
   feishu: 'https://open.feishu.cn',
@@ -32,10 +33,10 @@ const LEVEL_HEADER_TEMPLATE: Record<ReminderLevel, 'blue' | 'orange' | 'red'> = 
   phone: 'red'
 }
 
-const LEVEL_BADGE: Record<ReminderLevel, string> = {
-  normal: '',
-  urgent: '[URGENT] ',
-  phone: '[PHONE URGENT] '
+function levelBadge(level: ReminderLevel, t: Translate): string {
+  if (level === 'urgent') return t('client.badgeUrgent')
+  if (level === 'phone') return t('client.badgePhone')
+  return ''
 }
 
 export function maskAppId(appId: string): string {
@@ -54,11 +55,14 @@ export function isValidHttpUrl(url: string): boolean {
   }
 }
 
-export function buildReminderCard(payload: ReminderPayload): Record<string, unknown> {
+export function buildReminderCard(
+  payload: ReminderPayload,
+  t: Translate = defaultTranslate
+): Record<string, unknown> {
   const elements: Record<string, unknown>[] = [
     {
       tag: 'markdown',
-      content: payload.body || '(No details)'
+      content: payload.body || t('client.noDetails')
     }
   ]
 
@@ -70,7 +74,7 @@ export function buildReminderCard(payload: ReminderPayload): Record<string, unkn
           tag: 'button',
           text: {
             tag: 'plain_text',
-            content: 'Open Link'
+            content: t('client.openLink')
           },
           type: 'primary',
           url: payload.url
@@ -85,7 +89,7 @@ export function buildReminderCard(payload: ReminderPayload): Record<string, unkn
       elements: [
         {
           tag: 'plain_text',
-          content: `From: ${payload.from.trim()}`
+          content: t('client.fromNote', { from: payload.from.trim() })
         }
       ]
     })
@@ -99,7 +103,7 @@ export function buildReminderCard(payload: ReminderPayload): Record<string, unkn
       template: LEVEL_HEADER_TEMPLATE[payload.level],
       title: {
         tag: 'plain_text',
-        content: `${LEVEL_BADGE[payload.level]}${payload.title}`
+        content: `${levelBadge(payload.level, t)}${payload.title}`
       }
     },
     elements
@@ -111,9 +115,12 @@ export class FeishuClient {
   private readonly nowFn: () => number
   private cachedToken: CachedToken | null = null
 
-  constructor(options: { fetchFn?: FetchLike; nowFn?: () => number } = {}) {
+  private readonly t: () => Translate
+
+  constructor(options: { fetchFn?: FetchLike; nowFn?: () => number; getTranslate?: () => Translate } = {}) {
     this.fetchFn = options.fetchFn ?? ((input, init) => globalThis.fetch(input, init))
     this.nowFn = options.nowFn ?? Date.now
+    this.t = options.getTranslate ?? (() => defaultTranslate)
   }
 
   clearTokenCache(): void {
@@ -148,7 +155,7 @@ export class FeishuClient {
     const token = typeof data.tenant_access_token === 'string' ? data.tenant_access_token : ''
     if (code !== 0 || !token) {
       const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
-      throw new Error(`Failed to get tenant_access_token (code ${code}): ${msg}`)
+      throw new Error(this.t()('client.tokenFailed', { code, msg }))
     }
 
     const expireSec = typeof data.expire === 'number' && data.expire > 0 ? data.expire : 7200
@@ -202,14 +209,14 @@ export class FeishuClient {
         const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
         return {
           status: 'failed',
-          error: `Send card failed (code ${code}): ${msg}`
+          error: this.t()('client.sendFailedCode', { code, msg })
         }
       }
       return { status: 'sent', messageId: id }
     } catch (err) {
       return {
         status: 'failed',
-        error: `Send card failed: ${err instanceof Error ? err.message : String(err)}`
+        error: this.t()('client.sendFailed', { msg: err instanceof Error ? err.message : String(err) })
       }
     }
   }
@@ -248,13 +255,13 @@ export class FeishuClient {
       const code = typeof data.code === 'number' ? data.code : -1
       if (code !== 0) {
         const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
-        return { ok: false, error: `Update card failed (code ${code}): ${msg}` }
+        return { ok: false, error: this.t()('client.updateFailedCode', { code, msg }) }
       }
       return { ok: true }
     } catch (err) {
       return {
         ok: false,
-        error: `Update card failed: ${err instanceof Error ? err.message : String(err)}`
+        error: this.t()('client.updateFailed', { msg: err instanceof Error ? err.message : String(err) })
       }
     }
   }
@@ -274,7 +281,7 @@ export class FeishuClient {
     }
 
     const baseUrl = OPEN_API_BASE_URLS[creds.domain]
-    const card = buildReminderCard(payload)
+    const card = buildReminderCard(payload, this.t())
 
     let messageId: string
     try {
@@ -304,14 +311,14 @@ export class FeishuClient {
         const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
         return {
           status: 'failed',
-          error: `Send card failed (code ${code}): ${msg}`
+          error: this.t()('client.sendFailedCode', { code, msg })
         }
       }
       messageId = id
     } catch (err) {
       return {
         status: 'failed',
-        error: `Send card failed: ${err instanceof Error ? err.message : String(err)}`
+        error: this.t()('client.sendFailed', { msg: err instanceof Error ? err.message : String(err) })
       }
     }
 
@@ -342,7 +349,7 @@ export class FeishuClient {
         return {
           status: 'partial',
           messageId,
-          error: `Card sent, but ${urgentEndpoint} failed (code ${code}): ${msg}`
+          error: this.t()('client.urgentFailedCode', { endpoint: urgentEndpoint, code, msg })
         }
       }
       return { status: 'sent', messageId }
@@ -350,7 +357,10 @@ export class FeishuClient {
       return {
         status: 'partial',
         messageId,
-        error: `Card sent, but ${urgentEndpoint} failed: ${err instanceof Error ? err.message : String(err)}`
+        error: this.t()('client.urgentFailed', {
+          endpoint: urgentEndpoint,
+          msg: err instanceof Error ? err.message : String(err)
+        })
       }
     }
   }

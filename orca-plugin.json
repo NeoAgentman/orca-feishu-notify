@@ -30,16 +30,16 @@
     "settings": [
       {
         "key": "outboxDir",
-        "title": "Outbox folder",
-        "description": "Directory watched for *.json reminder files (top level only). Supports ~ for your home directory.",
+        "title": "发件箱目录 / Outbox folder",
+        "description": "监听其中（仅顶层）的 *.json 提醒文件，支持用 ~ 表示用户目录。 / Directory watched for *.json reminder files (top level only). Supports ~ for your home directory.",
         "type": "string",
         "default": "~/.feishu-notify/outbox",
         "placeholder": "~/.feishu-notify/outbox"
       },
       {
         "key": "scanIntervalSeconds",
-        "title": "Outbox fallback scan interval (seconds)",
-        "description": "Fallback only: the worker watches the outbox folder and sends new reminder files almost immediately. This periodic scan catches anything the file watch missed and re-establishes the watch if it stopped.",
+        "title": "发件箱兜底扫描间隔（秒） / Outbox fallback scan interval (seconds)",
+        "description": "仅作兜底：插件监听发件箱，新提醒基本即时发出；定时扫描用于补漏，并在监听中断时重新建立监听。 / Fallback only: the worker watches the outbox folder and sends new reminder files almost immediately. This periodic scan catches anything the file watch missed and re-establishes the watch if it stopped.",
         "type": "integer",
         "default": 60,
         "minimum": 2,
@@ -47,8 +47,8 @@
       },
       {
         "key": "retentionDays",
-        "title": "Keep sent/failed files (days)",
-        "description": "Files in the outbox's sent/ and failed/ folders older than this are deleted (checked at startup and once a day). Unsent reminders at the top level are never deleted. 0 disables cleanup.",
+        "title": "已发送/失败文件保留天数 / Keep sent/failed files (days)",
+        "description": "发件箱 sent/ 和 failed/ 中超过该天数的文件会被删除（启动时及之后每天检查一次），顶层未发出的文件绝不删除；0 表示不清理。 / Files in the outbox's sent/ and failed/ folders older than this are deleted (checked at startup and once a day). Unsent reminders at the top level are never deleted. 0 disables cleanup.",
         "type": "integer",
         "default": 30,
         "minimum": 0,
@@ -56,23 +56,23 @@
       },
       {
         "key": "needsYouEnabled",
-        "title": "Auto-push Needs you items",
-        "description": "Periodically poll an Orca bot for new Needs you items and send a normal Feishu reminder once per item.",
+        "title": "自动推送 Needs you / Auto-push Needs you",
+        "description": "定期检查所选 Orca Bot 的新 Needs you 事项，每个事项发送一次飞书提醒。 / Periodically poll the selected Orca bots for new Needs you items and send one Feishu reminder per item.",
         "type": "boolean",
         "default": false
       },
       {
         "key": "needsYouBotName",
-        "title": "Legacy Orca bot name (migrated to checkboxes)",
-        "description": "Legacy single-bot setting. Automatically migrated to the multi-bot selection list in Settings.",
+        "title": "旧版 Orca Bot 名称（已迁移为勾选列表） / Legacy Orca bot name (migrated to checkboxes)",
+        "description": "旧的单 Bot 设置，会自动迁移到面板「设置」里的多 Bot 勾选列表。 / Legacy single-bot setting. Automatically migrated to the multi-bot selection list in Settings.",
         "type": "string",
         "default": "",
         "placeholder": "Assistant"
       },
       {
         "key": "needsYouIntervalSeconds",
-        "title": "Needs you poll interval (seconds)",
-        "description": "How often to check for new Needs you items when auto-push is enabled.",
+        "title": "Needs you 检查间隔（秒） / Needs you poll interval (seconds)",
+        "description": "开启自动推送后，多久检查一次新的 Needs you 事项。 / How often to check for new Needs you items when auto-push is enabled.",
         "type": "integer",
         "default": 30,
         "minimum": 10,
@@ -80,17 +80,42 @@
       },
       {
         "key": "replyEnabled",
-        "title": "Reply to Needs you from Feishu",
-        "description": "Maintain a Feishu WebSocket long connection to receive Needs you card button clicks and quoted text replies (owner only).",
+        "title": "在飞书回复 Needs you / Reply to Needs you from Feishu",
+        "description": "保持飞书长连接（WebSocket），接收 Needs you 卡片按钮点击和引用回复（仅限本人）。 / Maintain a Feishu WebSocket long connection to receive Needs you card button clicks and quoted text replies (owner only).",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "language",
+        "title": "语言 / Language",
+        "description": "插件面板、桌面通知和发到飞书的固定文字所用语言。自动：Orca 界面或系统为中文时用中文，否则用英文。也可在侧边栏「设置」中切换，立即生效。 / Language for the panel, desktop notifications and fixed text sent to Feishu. Auto uses Chinese when Orca's UI or the system language is Chinese, English otherwise. Can also be switched in the sidebar Settings tab; takes effect immediately.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "zh",
+          "en"
+        ],
+        "enumLabels": [
+          "自动 / Auto",
+          "中文",
+          "English"
+        ]
       }
     ]
   },
   "capabilities": [
-    { "kind": "secrets:own" },
-    { "kind": "storage:own" },
-    { "kind": "settings:own" },
-    { "kind": "notifications:show" }
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
   ]
 }

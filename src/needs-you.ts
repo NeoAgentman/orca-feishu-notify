@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { OrcaBotSummary, ReminderPayload } from './protocol'
+import { defaultTranslate, type Translate } from './i18n'
 
 const execFileAsync = promisify(execFile)
 
@@ -223,13 +224,19 @@ export function buildNeedsYouDedupeKey(
  * Builds a Feishu interactive card for a Needs-you item with one button group per unanswered ask.
  * Security: button `value` carries ONLY { kind, itemNumber, askEventId, optionIndex } — never answer text.
  */
+/** Card / record title for a Needs-you item; only the fixed prefix is translated. */
+export function needsYouTitle(botName: string, item: OrcaBotItem, t: Translate = defaultTranslate): string {
+  const num = typeof item.number === 'number' ? `#${item.number} ` : ''
+  return t('card.title', { bot: botName, num, title: item.title })
+}
+
 export function buildNeedsYouCard(
   botName: string,
   item: OrcaBotItem,
-  pendingAsks: readonly OrcaPendingAsk[]
+  pendingAsks: readonly OrcaPendingAsk[],
+  t: Translate = defaultTranslate
 ): Record<string, unknown> {
-  const numPrefix = typeof item.number === 'number' ? `#${item.number} ` : ''
-  const title = `[${botName} · Needs you] ${numPrefix}${item.title}`
+  const title = needsYouTitle(botName, item, t)
   const elements: Record<string, unknown>[] = []
 
   if (pendingAsks.length > 0) {
@@ -240,12 +247,12 @@ export function buildNeedsYouCard(
       const lines: string[] = []
       if (ask.context) lines.push(ask.context)
       if (ask.prompt) {
-        const qLabel = pendingAsks.length > 1 ? `**问题 ${aIdx + 1}：** ` : '**问题：** '
+        const qLabel = pendingAsks.length > 1 ? t('card.questionN', { n: aIdx + 1 }) : t('card.question')
         lines.push(`${qLabel}${ask.prompt}`)
       }
       if (ask.options.length > 0) {
         const optionLines = ask.options.map((opt, idx) => {
-          const star = idx === ask.recommended ? '（推荐）' : ''
+          const star = idx === ask.recommended ? t('card.recommended') : ''
           const detail = opt.detail ? ` — ${opt.detail}` : ''
           return `${idx + 1}. **${opt.label}**${star}${detail}`
         })
@@ -254,7 +261,7 @@ export function buildNeedsYouCard(
 
       elements.push({
         tag: 'markdown',
-        content: lines.join('\n\n') || '该事项正在等待你的确认。'
+        content: lines.join('\n\n') || t('card.waitingConfirm')
       })
 
       if (ask.options.length > 0 && typeof item.number === 'number') {
@@ -281,10 +288,10 @@ export function buildNeedsYouCard(
   } else {
     const fallbackText =
       typeof item.question === 'string' && item.question.trim()
-        ? `**问题：** ${item.question.trim()}`
+        ? `${t('card.question')}${item.question.trim()}`
         : typeof item.description === 'string' && item.description.trim()
           ? item.description.trim()
-          : 'This item is waiting for your input in Orca.'
+          : t('card.waitingInput')
     elements.push({ tag: 'markdown', content: fallbackText })
   }
 
@@ -293,7 +300,7 @@ export function buildNeedsYouCard(
     elements: [
       {
         tag: 'plain_text',
-        content: '也可以直接引用这张卡片回复文字 / Quote-reply this card with text.'
+        content: t('card.quoteHint')
       }
     ]
   })
@@ -314,10 +321,10 @@ export function buildAnsweredCard(params: {
   title: string
   answer: string
   prompt?: string
-}): Record<string, unknown> {
+}, t: Translate = defaultTranslate): Record<string, unknown> {
   const lines: string[] = []
-  if (params.prompt) lines.push(`**问题：** ${params.prompt}`)
-  lines.push(`**✅ 已回复：** ${params.answer}`)
+  if (params.prompt) lines.push(`${t('card.question')}${params.prompt}`)
+  lines.push(t('card.repliedAnswer', { answer: params.answer }))
 
   return {
     config: { wide_screen_mode: true },
@@ -325,7 +332,7 @@ export function buildAnsweredCard(params: {
       template: 'green',
       title: {
         tag: 'plain_text',
-        content: `✅ 已回复：#${params.itemNumber} ${params.title}`
+        content: t('card.repliedTitle', { n: params.itemNumber, title: params.title })
       }
     },
     elements: [
@@ -338,7 +345,7 @@ export function buildAnsweredCard(params: {
         elements: [
           {
             tag: 'plain_text',
-            content: `已写回 Orca (${params.botName})，按钮已移除。`
+            content: t('card.repliedNote', { bot: params.botName })
           }
         ]
       }
@@ -396,9 +403,12 @@ export async function sendItemAnswerToOrca(
 }
 
 /** Legacy plain ReminderPayload formatter kept for backwards-compatible callers/tests. */
-export function buildNeedsYouReminder(botName: string, item: OrcaBotItem): ReminderPayload {
-  const numPrefix = typeof item.number === 'number' ? `#${item.number} ` : ''
-  const title = `[${botName} · Needs you] ${numPrefix}${item.title}`
+export function buildNeedsYouReminder(
+  botName: string,
+  item: OrcaBotItem,
+  t: Translate = defaultTranslate
+): ReminderPayload {
+  const title = needsYouTitle(botName, item, t)
   const q = item.question
   const parts: string[] = []
   if (typeof q === 'string' && q.trim()) {
@@ -412,12 +422,12 @@ export function buildNeedsYouReminder(botName: string, item: OrcaBotItem): Remin
           : typeof q.question === 'string'
             ? q.question
             : ''
-    if (prompt.trim()) parts.push(`**Question:** ${prompt.trim()}`)
+    if (prompt.trim()) parts.push(`${t('card.question')}${prompt.trim()}`)
     const opts = Array.isArray(q.options) ? q.options : []
     if (opts.length > 0) {
       parts.push(
         '',
-        '**Options:**',
+        t('card.options'),
         ...opts.map((o, i) => {
           if (typeof o === 'string') return `${i + 1}. ${o}`
           if (isRecord(o)) {
@@ -431,9 +441,9 @@ export function buildNeedsYouReminder(botName: string, item: OrcaBotItem): Remin
     }
   }
   if (typeof item.description === 'string' && item.description.trim()) {
-    parts.push(parts.length > 0 ? `\n**Context:** ${item.description.trim()}` : item.description.trim())
+    parts.push(parts.length > 0 ? `\n${t('card.context')} ${item.description.trim()}` : item.description.trim())
   }
-  if (parts.length === 0) parts.push('This item is waiting for your input in Orca.')
+  if (parts.length === 0) parts.push(t('card.waitingInput'))
 
   return {
     level: 'normal',

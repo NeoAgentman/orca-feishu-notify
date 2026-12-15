@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import type { FeishuDomain, QrSessionState } from './protocol'
 import { renderQrSvgDataUri } from './qrcode'
+import { defaultTranslate, type MessageKey, type MessageParams, type Translate } from './i18n'
 
 export const REGISTRATION_PATH = '/oauth/v1/app/registration'
 
@@ -113,6 +114,8 @@ export interface QrAuthManagerOptions {
   onStateChange?: (state: QrSessionState) => void
   onSuccess?: (result: QrAuthSuccess) => Promise<void> | void
   log?: (message: string) => void
+  /** Returns the translator for status messages; defaults to English. */
+  getTranslate?: () => Translate
 }
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -220,6 +223,13 @@ export class QrAuthManager {
     this.onStateChange = options.onStateChange
     this.onSuccess = options.onSuccess
     this.log = options.log
+    this.getTranslate = options.getTranslate ?? (() => defaultTranslate)
+  }
+
+  private readonly getTranslate: () => Translate
+
+  private t(key: MessageKey, params?: MessageParams): string {
+    return this.getTranslate()(key, params)
   }
 
   getState(): QrSessionState {
@@ -242,7 +252,7 @@ export class QrAuthManager {
       sessionId: this.state.sessionId,
       phase: 'cancelled',
       domain: this.state.domain,
-      message: 'QR authorization cancelled.'
+      message: this.t('qrmsg.cancelled')
     })
   }
 
@@ -269,7 +279,7 @@ export class QrAuthManager {
       sessionId,
       phase: 'starting',
       domain,
-      message: 'Initializing Feishu / Lark app registration...'
+      message: this.t('qrmsg.initializing')
     })
 
     try {
@@ -344,7 +354,7 @@ export class QrAuthManager {
         qrSvgDataUri,
         ...(userCode ? { userCode } : {}),
         expiresAt,
-        message: 'Scan this QR code with Feishu or Lark to create the reminder bot app.'
+        message: this.t('qrmsg.scan')
       })
 
       void this.pollLoop({
@@ -369,7 +379,7 @@ export class QrAuthManager {
         sessionId,
         phase: 'error',
         domain,
-        message
+        message: this.t('qrmsg.error', { error: message })
       })
     }
   }
@@ -397,7 +407,7 @@ export class QrAuthManager {
           sessionId: ctx.sessionId,
           phase: 'expired',
           domain: currentDomain,
-          message: 'QR code expired. Generate a new QR code to try again.'
+          message: this.t('qrmsg.expired')
         })
         return
       }
@@ -462,7 +472,7 @@ export class QrAuthManager {
           qrSvgDataUri: ctx.qrSvgDataUri,
           ...(ctx.userCode ? { userCode: ctx.userCode } : {}),
           expiresAt: ctx.expiresAt,
-          message: 'Detected international Lark tenant. Continuing authorization on Lark...'
+          message: this.t('qrmsg.larkDetected')
         })
         // If credentials weren't already included in this response, re-poll Lark immediately
         if (!res.client_id || !res.client_secret) {
@@ -494,8 +504,8 @@ export class QrAuthManager {
             phase: 'succeeded',
             domain: currentDomain,
             message: recipientOpenId
-              ? 'App created and recipient open_id saved.'
-              : 'App created and credentials saved. Enter your recipient open_id below.'
+              ? this.t('qrmsg.successWithOpenId')
+              : this.t('qrmsg.successNoOpenId')
           })
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
@@ -504,7 +514,7 @@ export class QrAuthManager {
             sessionId: ctx.sessionId,
             phase: 'error',
             domain: currentDomain,
-            message: `Failed to save credentials: ${msg}`
+            message: this.t('qrmsg.saveFailed', { error: msg })
           })
         }
         return
@@ -525,7 +535,7 @@ export class QrAuthManager {
           sessionId: ctx.sessionId,
           phase: 'denied',
           domain: currentDomain,
-          message: 'Authorization was declined in Feishu / Lark.'
+          message: this.t('qrmsg.declined')
         })
         return
       }
@@ -535,7 +545,7 @@ export class QrAuthManager {
           sessionId: ctx.sessionId,
           phase: 'expired',
           domain: currentDomain,
-          message: 'QR code expired. Generate a new QR code to try again.'
+          message: this.t('qrmsg.expired')
         })
         return
       }
@@ -550,7 +560,7 @@ export class QrAuthManager {
         sessionId: ctx.sessionId,
         phase: 'error',
         domain: currentDomain,
-        message: `Authorization failed (${errDesc}).`
+        message: this.t('qrmsg.failed', { error: errDesc })
       })
       return
     }

@@ -81,7 +81,7 @@ describe('Feishu Notify worker', () => {
       throw new Error(`Unexpected URL: ${url}`)
     }
 
-    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000 })
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000, systemLocale: 'en-US' })
     const host = mockHost({
       secrets: {
         [SECRET_KEYS.appId]: 'cli_test_app',
@@ -282,7 +282,7 @@ describe('Feishu Notify worker', () => {
 
     await writeFile(join(dirA, 'a.json'), JSON.stringify({ level: 'normal', title: 'A', body: 'x' }), 'utf8')
     live()[0]!.emit('a.json')
-    await waitFor(async () => (await readdir(join(dirA, 'sent')).catch(() => [])).includes('a.json'))
+    await waitFor(async () => (await readdir(join(dirA, 'sent')).catch((): string[] => [])).includes('a.json'))
     assert.equal(sendCount, 1)
 
     await activeWorker.request('settings.setOutboxDir', { outboxDir: dirB })
@@ -315,6 +315,56 @@ describe('Feishu Notify worker', () => {
     assert.equal(res.deleted, 1)
     assert.deepEqual(await readdir(join(outboxDir, 'sent')), ['fresh.json'])
     assert.ok((await readdir(outboxDir)).includes('top-old.json'))
+  })
+
+  test('language setting switches worker text immediately; auto follows the reported Orca locale', async () => {
+    const sentTitles: string[] = []
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_l', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { content: string }
+        const card = JSON.parse(body.content) as { header: { title: { content: string } } }
+        sentTitles.push(card.header.title.content)
+        return jsonResp({ code: 0, data: { message_id: `om_l${sentTitles.length}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, systemLocale: 'en-US' })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_lang_app',
+        [SECRET_KEYS.appSecret]: 'sec_lang_secret'
+      },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    const initial = await activeWorker.request('state.get')
+    assert.equal(initial.language, 'auto')
+    assert.equal(initial.lang, 'en')
+    assert.equal(initial.scanIntervalSeconds, 60)
+    assert.equal(initial.retentionDays, 30)
+
+    // auto + Orca UI in Chinese -> zh
+    const reported = await activeWorker.request('ui.reportLocale', { locale: 'zh-CN' })
+    assert.equal(reported.lang, 'zh')
+    await activeWorker.request('notify.test', { level: 'normal' })
+    assert.equal(sentTitles.at(-1), 'Feishu Notify — 普通卡片测试')
+    await assert.rejects(activeWorker.request('notify.test', { level: 'phone' }), /电话加急测试需要先确认/)
+
+    // Explicit English overrides the Orca locale, with no reload.
+    const en = await activeWorker.request('settings.setLanguage', { language: 'en' })
+    assert.equal(en.language, 'en')
+    assert.equal(en.lang, 'en')
+    await activeWorker.request('notify.test', { level: 'normal' })
+    assert.equal(sentTitles.at(-1), 'Feishu Notify — Normal Card Test')
+
+    const zh = await activeWorker.request('settings.setLanguage', { language: 'zh' })
+    assert.equal(zh.lang, 'zh')
+    await assert.rejects(activeWorker.request('settings.setOutboxDir', { outboxDir: '  ' }), /发件箱目录不能为空/)
   })
 
   test('completes mocked QR start and stores app credentials + recipient open_id', async () => {

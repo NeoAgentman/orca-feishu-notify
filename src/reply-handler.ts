@@ -20,6 +20,7 @@ import {
   type OrcaPendingAsk
 } from './needs-you'
 import type { TrackedNeedsYouCard } from './store'
+import { defaultTranslate, type Translate } from './i18n'
 
 export interface ReplyHandlerDeps {
   getRecipientOpenId: () => Promise<string>
@@ -30,6 +31,8 @@ export interface ReplyHandlerDeps {
   execOrca: ExecOrcaFn
   nowFn?: () => number
   log?: (message: string) => void
+  /** Returns the translator for the current language; defaults to English. */
+  getTranslate?: () => Translate
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -58,6 +61,10 @@ export class NeedsYouReplyHandler {
     this.nowFn = deps.nowFn ?? Date.now
   }
 
+  private get t(): Translate {
+    return this.deps.getTranslate?.() ?? defaultTranslate
+  }
+
   async handleEvent(envelope: FeishuEventEnvelope): Promise<Record<string, unknown> | void> {
     const eventType = envelope.header?.event_type
     const event = envelope.event
@@ -79,12 +86,12 @@ export class NeedsYouReplyHandler {
     const action = isRecord(event.action) ? event.action : undefined
     const value = isRecord(action?.value) ? action.value : undefined
     if (!value || value.kind !== CARD_ACTION_KIND) {
-      return { toast: { type: 'info', content: '忽略非本插件卡片操作。' } }
+      return { toast: { type: 'info', content: this.t('reply.ignored') } }
     }
 
     if (!recipientOpenId || operatorOpenId !== recipientOpenId) {
       this.deps.log?.('[reply] Ignored card action from unauthorized open_id')
-      return { toast: { type: 'error', content: '无权操作此卡片。' } }
+      return { toast: { type: 'error', content: this.t('reply.forbidden') } }
     }
 
     const itemNumber = Number(value.itemNumber)
@@ -102,7 +109,7 @@ export class NeedsYouReplyHandler {
       optionIndex < 0 ||
       !askEventId
     ) {
-      return { toast: { type: 'error', content: '卡片参数无效。' } }
+      return { toast: { type: 'error', content: this.t('reply.invalidParams') } }
     }
 
     return this.executeAnswer({
@@ -188,7 +195,7 @@ export class NeedsYouReplyHandler {
       this.deps.log?.(
         `[reply] Rejected item #${input.itemNumber}: bot "${input.botName}" is not in selectedBots`
       )
-      return { toast: { type: 'error', content: `Bot "${input.botName}" 未在允许回复列表中。` } }
+      return { toast: { type: 'error', content: this.t('reply.botNotAllowed', { bot: input.botName }) } }
     }
 
     let detail
@@ -206,11 +213,11 @@ export class NeedsYouReplyHandler {
         status: 'failed',
         error: msg
       })
-      return { toast: { type: 'error', content: '读取 Orca 事项失败，请稍后重试。' } }
+      return { toast: { type: 'error', content: this.t('reply.readFailed') } }
     }
 
     if (!detail) {
-      return { toast: { type: 'error', content: `未找到事项 #${input.itemNumber}。` } }
+      return { toast: { type: 'error', content: this.t('reply.notFound', { n: input.itemNumber }) } }
     }
 
     const { item, pendingAsks } = detail
@@ -219,24 +226,24 @@ export class NeedsYouReplyHandler {
       this.deps.log?.(
         `[reply] Rejected item #${input.itemNumber}: owner "${ownerName}" is not in selectedBots`
       )
-      return { toast: { type: 'error', content: `事项 #${input.itemNumber} 所属 Bot 未在允许列表中。` } }
+      return { toast: { type: 'error', content: this.t('reply.ownerNotAllowed', { n: input.itemNumber }) } }
     }
     if (input.botName && ownerName.toLowerCase() !== input.botName.toLowerCase()) {
       this.deps.log?.(
         `[reply] Rejected item #${input.itemNumber}: owner "${ownerName}" != card bot "${input.botName}"`
       )
-      return { toast: { type: 'error', content: `事项 #${input.itemNumber} 所属 Bot 与卡片不匹配。` } }
+      return { toast: { type: 'error', content: this.t('reply.ownerMismatch', { n: input.itemNumber }) } }
     }
 
     if (!isNeedsYouStatus(item.status)) {
-      return { toast: { type: 'info', content: `事项 #${input.itemNumber} 已不是 Needs you 状态。` } }
+      return { toast: { type: 'info', content: this.t('reply.notNeedsYou', { n: input.itemNumber }) } }
     }
 
     let targetAsk: OrcaPendingAsk | undefined
     if (input.source === 'button') {
       targetAsk = pendingAsks.find((a) => a.askEventId === input.askEventId)
       if (!targetAsk) {
-        return { toast: { type: 'info', content: '该问题已回答或已更新，无需重复点击。' } }
+        return { toast: { type: 'info', content: this.t('reply.alreadyAnswered') } }
       }
     } else {
       targetAsk =
@@ -249,7 +256,7 @@ export class NeedsYouReplyHandler {
     if (input.source === 'button') {
       const opt = targetAsk?.options[input.optionIndex]
       if (!opt) {
-        return { toast: { type: 'error', content: '选项序号无效，请查看最新卡片。' } }
+        return { toast: { type: 'error', content: this.t('reply.badOption') } }
       }
       answerText = opt.label
     } else {
@@ -273,10 +280,10 @@ export class NeedsYouReplyHandler {
         source: input.source,
         status: 'duplicate'
       })
-      return { toast: { type: 'info', content: `事项 #${input.itemNumber} 已回复，无需重复提交。` } }
+      return { toast: { type: 'info', content: this.t('reply.duplicate', { n: input.itemNumber }) } }
     }
     if (this.inFlight.has(askKey)) {
-      return { toast: { type: 'info', content: `事项 #${input.itemNumber} 正在提交回复，请稍候。` } }
+      return { toast: { type: 'info', content: this.t('reply.inProgress', { n: input.itemNumber }) } }
     }
 
     this.inFlight.add(askKey)
@@ -306,7 +313,7 @@ export class NeedsYouReplyHandler {
         title: item.title,
         answer: answerText,
         prompt: targetAsk?.prompt
-      })
+      }, this.t)
 
       if (input.cardMessageId) {
         const upd = await this.deps.updateCard(input.cardMessageId, answeredCard)
@@ -327,7 +334,7 @@ export class NeedsYouReplyHandler {
       this.deps.log?.(`[reply] Answered item #${input.itemNumber} via ${input.source}`)
 
       return {
-        toast: { type: 'success', content: `已回复 #${input.itemNumber}：${answerText.slice(0, 40)}` },
+        toast: { type: 'success', content: this.t('reply.done', { n: input.itemNumber, answer: answerText.slice(0, 40) }) },
         card: { type: 'raw', data: answeredCard }
       }
     } catch (err) {
@@ -343,7 +350,7 @@ export class NeedsYouReplyHandler {
         status: 'failed',
         error: msg
       })
-      return { toast: { type: 'error', content: '写回 Orca 失败，请稍后重试。' } }
+      return { toast: { type: 'error', content: this.t('reply.writeFailed') } }
     } finally {
       this.inFlight.delete(askKey)
     }
