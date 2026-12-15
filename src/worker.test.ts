@@ -7,6 +7,7 @@ import * as workerModule from './worker'
 import { resetWorkerTestOverrides, setWorkerTestOverrides } from './worker'
 import { buildTestRequestInput } from './panel-requests'
 import { SECRET_KEYS } from './store'
+import type { WatchFn } from './outbox-watcher'
 
 function jsonResp(body: unknown, status = 200) {
   return {
@@ -210,6 +211,89 @@ describe('Feishu Notify worker', () => {
     await activeWorker.request('outbox.scanNow')
     assert.equal(sendCount, 2)
     assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('watch event sends outbox file promptly; changing folder keeps a single watch; deactivate closes it', async () => {
+    const dirA = await mkdtemp(join(tmpdir(), 'feishu-worker-watch-a-'))
+    const dirB = await mkdtemp(join(tmpdir(), 'feishu-worker-watch-b-'))
+    tempDirs.push(dirA, dirB)
+
+    let sendCount = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_w', expire: 7200 })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sendCount++
+        return jsonResp({ code: 0, data: { message_id: `om_w${sendCount}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    const watches: { dir: string; closed: boolean; emit: (f: string) => void }[] = []
+    const outboxWatchFn: WatchFn = (dir, listener) => {
+      const w = {
+        dir,
+        closed: false,
+        close() {
+          w.closed = true
+        },
+        on() {
+          return w
+        },
+        emit(f: string) {
+          if (!w.closed) listener('rename', f)
+        }
+      }
+      watches.push(w)
+      return w
+    }
+    const live = () => watches.filter((w) => !w.closed)
+    const waitFor = async (check: () => Promise<boolean> | boolean) => {
+      const deadline = Date.now() + 3000
+      while (Date.now() < deadline) {
+        if (await check()) return
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      throw new Error('Timed out')
+    }
+
+    setWorkerTestOverrides({
+      fetchFn,
+      disableTimers: true,
+      enableOutboxWatch: true,
+      outboxDebounceMs: 20,
+      outboxWatchFn
+    })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_watch_app',
+        [SECRET_KEYS.appSecret]: 'sec_watch_secret'
+      },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' }
+      },
+      settings: { outboxDir: dirA }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    await waitFor(() => live().length === 1)
+    assert.equal(live()[0]!.dir, dirA)
+
+    await writeFile(join(dirA, 'a.json'), JSON.stringify({ level: 'normal', title: 'A', body: 'x' }), 'utf8')
+    live()[0]!.emit('a.json')
+    await waitFor(async () => (await readdir(join(dirA, 'sent')).catch(() => [])).includes('a.json'))
+    assert.equal(sendCount, 1)
+
+    await activeWorker.request('settings.setOutboxDir', { outboxDir: dirB })
+    await activeWorker.request('settings.setOutboxDir', { outboxDir: dirA })
+    await activeWorker.request('settings.setOutboxDir', { outboxDir: dirB })
+    await waitFor(() => live().length === 1 && live()[0]!.dir === dirB)
+    assert.equal(live().length, 1)
+
+    await activeWorker.deactivate()
+    activeWorker = undefined
+    assert.equal(live().length, 0)
   })
 
   test('completes mocked QR start and stores app credentials + recipient open_id', async () => {

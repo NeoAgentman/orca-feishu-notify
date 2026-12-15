@@ -108,9 +108,23 @@ export interface OutboxScanOptions {
   onInvalidFile?: (filename: string, error: string) => Promise<void> | void
   nowFn?: () => number
   log?: (message: string) => void
+  /**
+   * How long (ms) a file that fails JSON parsing is retried before being moved to failed/.
+   * A writer may still be filling the file when a watch event fires, so a parse failure is
+   * not final until the file has stayed malformed for this long. Defaults to 0 (fail at once).
+   */
+  parseGraceMs?: number
+  /** First time (ms) each still-malformed file was seen; kept by the caller across scans. */
+  pendingParse?: Map<string, number>
 }
 
-export async function scanOutboxOnce(options: OutboxScanOptions): Promise<{ processed: number }> {
+export interface OutboxScanResult {
+  processed: number
+  /** Files left in place because they could not be parsed yet (still within the grace period). */
+  pending: number
+}
+
+export async function scanOutboxOnce(options: OutboxScanOptions): Promise<OutboxScanResult> {
   const dir = expandHomeDir(options.outboxDir)
   const nowFn = options.nowFn ?? Date.now
 
@@ -124,15 +138,23 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<{ proc
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code
     if (code === 'ENOENT') {
-      return { processed: 0 }
+      return { processed: 0, pending: 0 }
     }
     options.log?.(`Outbox scan error (${dir}): ${err instanceof Error ? err.message : String(err)}`)
-    return { processed: 0 }
+    return { processed: 0, pending: 0 }
   }
 
   const sentDir = join(dir, 'sent')
   const failedDir = join(dir, 'failed')
+  const parseGraceMs = Math.max(0, options.parseGraceMs ?? 0)
+  const pendingParse = options.pendingParse ?? new Map<string, number>()
+  // Forget files that are no longer in the outbox (sent, removed, or renamed by someone else).
+  const present = new Set(entries)
+  for (const name of [...pendingParse.keys()]) {
+    if (!present.has(name)) pendingParse.delete(name)
+  }
   let processed = 0
+  let pending = 0
 
   for (const filename of entries) {
     const filePath = join(dir, filename)
@@ -149,7 +171,19 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<{ proc
     let parsed: unknown
     try {
       parsed = JSON.parse(rawText)
+      pendingParse.delete(filename)
     } catch (err) {
+      if (parseGraceMs > 0) {
+        const now = nowFn()
+        const firstSeen = pendingParse.get(filename)
+        if (firstSeen === undefined) pendingParse.set(filename, now)
+        if (firstSeen === undefined || now - firstSeen < parseGraceMs) {
+          // Possibly still being written; retry on a later scan.
+          pending++
+          continue
+        }
+      }
+      pendingParse.delete(filename)
       const errorMsg = `Malformed JSON: ${err instanceof Error ? err.message : String(err)}`
       const movedPath = await moveFileSafely(filePath, failedDir, nowFn)
       await writeFile(
@@ -203,5 +237,5 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<{ proc
     processed++
   }
 
-  return { processed }
+  return { processed, pending }
 }

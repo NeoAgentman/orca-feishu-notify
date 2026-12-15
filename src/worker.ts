@@ -18,7 +18,8 @@ import type {
 import { FeishuClient, maskAppId, type FeishuCredentials } from './feishu-client'
 import { FeishuWsClient, type WebSocketLike } from './feishu-ws'
 import { QrAuthManager, type FetchLike } from './qr-auth'
-import { DEFAULT_OUTBOX_DIR, scanOutboxOnce } from './outbox'
+import { DEFAULT_OUTBOX_DIR, expandHomeDir, scanOutboxOnce, type OutboxScanResult } from './outbox'
+import { OutboxWatcher, type WatchFn } from './outbox-watcher'
 import {
   buildNeedsYouCard,
   buildNeedsYouDedupeKey,
@@ -54,7 +55,15 @@ export interface WorkerTestOverrides {
   nowFn?: () => number
   execOrcaFn?: ExecOrcaFn
   disableTimers?: boolean
+  /** Start the outbox file watch even when timers are disabled. */
+  enableOutboxWatch?: boolean
+  outboxDebounceMs?: number
+  outboxWatchFn?: WatchFn
 }
+
+export const DEFAULT_SCAN_INTERVAL_SECONDS = 60
+/** A file that still fails JSON parsing after this long is moved to failed/. */
+const OUTBOX_PARSE_GRACE_MS = 10_000
 
 let testOverrides: WorkerTestOverrides = {}
 let activeDeactivate: (() => Promise<void> | void) | null = null
@@ -75,12 +84,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   const nowFn = testOverrides.nowFn ?? Date.now
   const execOrcaFn = testOverrides.execOrcaFn ?? defaultExecOrca
   const disableTimers = testOverrides.disableTimers ?? false
+  const enableOutboxWatch = !disableTimers || testOverrides.enableOutboxWatch === true
 
   const feishu = new FeishuClient({ fetchFn, nowFn })
 
   let outboxTimer: ReturnType<typeof setInterval> | null = null
   let needsYouTimer: ReturnType<typeof setInterval> | null = null
-  let outboxScanning = false
+  const pendingParse = new Map<string, number>()
+  let pendingParseDir = ''
   let needsYouPolling = false
   let needsYouLastError: string | undefined
   let availableBots: OrcaBotSummary[] = []
@@ -139,7 +150,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const scanIntervalSeconds =
       typeof all.scanIntervalSeconds === 'number' && all.scanIntervalSeconds >= 2
         ? Math.floor(all.scanIntervalSeconds)
-        : 5
+        : DEFAULT_SCAN_INTERVAL_SECONDS
     const needsYouEnabled = all.needsYouEnabled === true
     const needsYouBotName =
       typeof all.needsYouBotName === 'string' && all.needsYouBotName.trim()
@@ -398,34 +409,55 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  async function runOutboxScan(): Promise<{ processed: number }> {
-    if (outboxScanning || disposed) return { processed: 0 }
-    outboxScanning = true
-    try {
-      const { outboxDir } = await readSettings()
-      return await scanOutboxOnce({
-        outboxDir,
-        nowFn,
-        log: (msg) => orca.log(msg),
-        dispatch: async (payload) => dispatchReminder(payload, 'outbox'),
-        onInvalidFile: async (filename, error) => {
-          const record: DeliveryRecord = {
-            id: randomUUID(),
-            timestamp: nowFn(),
-            level: 'normal',
-            title: `[Invalid file] ${filename}`,
-            source: 'outbox',
-            status: 'failed',
-            error
-          }
-          await appendRecord(record)
-          await broadcastState()
-          orca.log(`[outbox] Invalid file ${filename}: ${error}`)
-        }
-      })
-    } finally {
-      outboxScanning = false
+  async function scanOutboxSerial(): Promise<OutboxScanResult> {
+    if (disposed) return { processed: 0, pending: 0 }
+    const { outboxDir } = await readSettings()
+    const resolvedDir = expandHomeDir(outboxDir)
+    if (resolvedDir !== pendingParseDir) {
+      pendingParse.clear()
+      pendingParseDir = resolvedDir
     }
+    return scanOutboxOnce({
+      outboxDir,
+      nowFn,
+      parseGraceMs: OUTBOX_PARSE_GRACE_MS,
+      pendingParse,
+      log: (msg) => orca.log(msg),
+      dispatch: async (payload) => dispatchReminder(payload, 'outbox'),
+      onInvalidFile: async (filename, error) => {
+        const record: DeliveryRecord = {
+          id: randomUUID(),
+          timestamp: nowFn(),
+          level: 'normal',
+          title: `[Invalid file] ${filename}`,
+          source: 'outbox',
+          status: 'failed',
+          error
+        }
+        await appendRecord(record)
+        await broadcastState()
+        orca.log(`[outbox] Invalid file ${filename}: ${error}`)
+      }
+    })
+  }
+
+  // All outbox scans (watch events, fallback timer, panel button) go through this watcher,
+  // which debounces events and guarantees scans never run concurrently.
+  const outboxWatcher = new OutboxWatcher({
+    scan: scanOutboxSerial,
+    debounceMs: testOverrides.outboxDebounceMs,
+    watchFn: testOverrides.outboxWatchFn,
+    log: (msg) => orca.log(msg)
+  })
+
+  function runOutboxScan(): Promise<OutboxScanResult> {
+    return outboxWatcher.scanNow()
+  }
+
+  async function syncOutboxWatch(): Promise<void> {
+    if (disposed || !enableOutboxWatch) return
+    const { outboxDir } = await readSettings()
+    await outboxWatcher.watch(expandHomeDir(outboxDir))
   }
 
   async function runNeedsYouPoll(): Promise<void> {
@@ -534,8 +566,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (disableTimers || disposed) return
 
     const settings = await readSettings()
+    // Fallback scan: the file watch is the primary path. Each tick also rebuilds a dead watch.
     outboxTimer = setInterval(() => {
-      void runOutboxScan()
+      void outboxWatcher.ensureWatching().then(() => runOutboxScan())
     }, settings.scanIntervalSeconds * 1000)
     outboxTimer.unref?.()
 
@@ -620,6 +653,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const dir = typeof input?.outboxDir === 'string' ? input.outboxDir.trim() : ''
     if (!dir) throw new Error('Outbox directory cannot be empty.')
     await orca.settings.set('outboxDir', dir)
+    await syncOutboxWatch()
     return broadcastState()
   })
 
@@ -677,13 +711,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.log('Feishu Notify worker activated (v0.2.0)')
 
   const settingsSub = orca.settings.onDidChange(() => {
-    void Promise.all([refreshTimers(), syncWsConnection(false)]).then(() => broadcastState())
+    void Promise.all([refreshTimers(), syncWsConnection(false), syncOutboxWatch()]).then(() =>
+      broadcastState()
+    )
   })
 
   if (!disableTimers) {
-    void Promise.all([refreshTimers(), syncWsConnection(false), refreshAvailableBots()]).then(() =>
-      runOutboxScan()
-    )
+    void Promise.all([
+      refreshTimers(),
+      syncWsConnection(false),
+      refreshAvailableBots(),
+      syncOutboxWatch()
+    ]).then(() => runOutboxScan())
+  } else if (enableOutboxWatch) {
+    void syncOutboxWatch()
   }
 
   activeDeactivate = () => {
@@ -696,6 +737,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       clearInterval(needsYouTimer)
       needsYouTimer = null
     }
+    outboxWatcher.close()
     wsClient.stop('disconnected')
     qrManager.dispose()
     settingsSub.dispose()

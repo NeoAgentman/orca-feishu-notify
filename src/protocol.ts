@@ -142,7 +142,7 @@ declare module 'orca' {
     'settings.setReplyEnabled': { input: { enabled: boolean }; output: PluginStateSnapshot }
     'ws.reconnect': { output: PluginStateSnapshot }
     'notify.test': { input: SendTestInput; output: SendTestOutput }
-    'outbox.scanNow': { output: { processed: number } }
+    'outbox.scanNow': { output: { processed: number; pending: number } }
     'panel.selectTab': { input: { tab: 'records' | 'settings' }; output: { ok: boolean } }
   }
 

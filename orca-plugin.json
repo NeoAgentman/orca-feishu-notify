@@ -31,19 +31,19 @@
       {
         "key": "outboxDir",
         "title": "Outbox folder",
-        "description": "Directory scanned for *.json reminder files. Supports ~ for your home directory.",
+        "description": "Directory watched for *.json reminder files (top level only). Supports ~ for your home directory.",
         "type": "string",
         "default": "~/.feishu-notify/outbox",
         "placeholder": "~/.feishu-notify/outbox"
       },
       {
         "key": "scanIntervalSeconds",
-        "title": "Outbox scan interval (seconds)",
-        "description": "How often the worker scans the outbox folder for new reminder JSON files.",
+        "title": "Outbox fallback scan interval (seconds)",
+        "description": "Fallback only: the worker watches the outbox folder and sends new reminder files almost immediately. This periodic scan catches anything the file watch missed and re-establishes the watch if it stopped.",
         "type": "integer",
-        "default": 5,
+        "default": 60,
         "minimum": 2,
-        "maximum": 300
+        "maximum": 600
       },
       {
         "key": "needsYouEnabled",

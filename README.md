@@ -19,7 +19,7 @@ An Orca plugin (`trusted-worker` + two-tab HTML sidebar panel) that sends import
   - Strictly scoped to answering Needs-you items from the owner's `open_id` — no free-form chat or other commands. Button payloads carry only `{ kind, botName, itemNumber, askEventId, optionIndex }`; every click re-verifies live item status, bot ownership, and unanswered `askEventId` via `orca bot item show`, writes the answer back to Orca, updates the Feishu card in-place to `✅ 已回复`, and removes buttons.
   - Pure TypeScript Feishu WebSocket client (`pbbp2` protobuf + Node 24 built-in `WebSocket`) with exponential-backoff reconnect (up to 60s).
   - **Known Limitation**: Replies rely on the local Orca worker's WebSocket long connection and cannot be received while Orca is closed.
-- **Local Outbox Folder & CLI (`bin/notify.ts`)**: Drop `*.json` files into `~/.feishu-notify/outbox/` (configurable in Settings). Supports 24-hour `dedupeKey` deduplication and optional `from` sender label.
+- **Local Outbox Folder & CLI (`bin/notify.ts`)**: Drop `*.json` files into `~/.feishu-notify/outbox/` (configurable in Settings). Supports 24-hour `dedupeKey` deduplication and optional `from` sender label. The worker watches the outbox folder, so reminders written there are sent almost immediately; a periodic scan (every 60 seconds by default) acts as a fallback.
 
 ## Capabilities Requested
 
@@ -72,6 +72,7 @@ orca plugin dev load /path/to/orca-feishu-notify --json
   - 推送 Needs you 时读取未答 `ask`，为每个未答问题生成一组选项按钮（推荐项高亮），也支持直接引用卡片回复文字。
   - 安全限制：仅认扫码人 `open_id`；按钮 `value` 不含答案文字，回调时重新 `item show` 校验事项状态、归属 Bot 在勾选列表内、且该 `ask` 仍未答；幂等防重复点击；写回 Orca 后原地将卡片更新为绿色「✅ 已回复」并移除按钮。
   - **已知限制**：长连接运行在本地 Orca Worker 中，**Orca 关闭期间无法接收飞书回复**；断线时自动指数退避重连（最长 60 秒）。
+- **本地发件箱与命令行（`bin/notify.ts`）**：把 `*.json` 提醒写入发件箱目录（默认 `~/.feishu-notify/outbox/`，可在设置中修改）。插件监听该目录，写入发件箱的提醒基本即时发出，定时扫描 60 秒兜底。
 - **现有应用手动补开配置（飞书开放平台）**：
   1. 权限管理：开启 `im:message.p2p_msg:readonly`（用于引用卡片文字回复）。
   2. 事件与回调：订阅方式选择「使用长连接接收事件（WebSocket）」，订阅事件 `im.message.receive_v1` 和回调 `card.action.trigger`。

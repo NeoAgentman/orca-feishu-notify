@@ -158,4 +158,48 @@ describe('outbox scanner and CLI helper', () => {
       from: 'Assistant'
     })
   })
+
+  test('half-written JSON is retried instead of being moved to failed/ at once', async () => {
+    const dir = await makeTempDir()
+    let now = 1_000_000
+    const pendingParse = new Map<string, number>()
+    const sent: string[] = []
+    const invalid: string[] = []
+    const scan = () =>
+      scanOutboxOnce({
+        outboxDir: dir,
+        nowFn: () => now,
+        parseGraceMs: 10_000,
+        pendingParse,
+        onInvalidFile: (filename) => {
+          invalid.push(filename)
+        },
+        dispatch: async (payload, filename): Promise<DeliveryRecord> => {
+          sent.push(filename)
+          return { id: filename, timestamp: now, level: payload.level, title: payload.title, source: 'outbox', status: 'sent' }
+        }
+      })
+
+    await writeFile(join(dir, 'slow.json'), '{"level":"normal","tit', 'utf8')
+    await writeFile(join(dir, 'empty.json'), '', 'utf8')
+    const first = await scan()
+    assert.deepEqual(first, { processed: 0, pending: 2 })
+    assert.deepEqual((await readdir(dir)).sort(), ['empty.json', 'slow.json'])
+
+    // Writer finishes one file; the next scan sends it.
+    now += 3_000
+    await writeFile(join(dir, 'slow.json'), JSON.stringify({ level: 'normal', title: 'Done', body: 'x' }), 'utf8')
+    const second = await scan()
+    assert.deepEqual(second, { processed: 1, pending: 1 })
+    assert.deepEqual(sent, ['slow.json'])
+    assert.deepEqual(invalid, [])
+
+    // Still malformed after the grace period: moved to failed/ with an error sidecar.
+    now += 7_500
+    const third = await scan()
+    assert.deepEqual(third, { processed: 1, pending: 0 })
+    assert.deepEqual(invalid, ['empty.json'])
+    assert.deepEqual((await readdir(join(dir, 'failed'))).sort(), ['empty.json', 'empty.json.error.json'])
+    assert.equal(pendingParse.size, 0)
+  })
 })
