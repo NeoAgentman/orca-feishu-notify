@@ -223,5 +223,11 @@ export const zh: Record<MessageKey, string> = {
   'qrmsg.saveFailed': '保存凭据失败：{error}',
   'qrmsg.declined': '已在飞书 / Lark 中拒绝授权。',
   'qrmsg.failed': '授权失败（{error}）。',
-  'qrmsg.error': '扫码配置失败：{error}'
+  'qrmsg.error': '扫码配置失败：{error}',
+
+  'verify.cardTitle': 'Feishu Notify · 配置检查',
+  'verify.cardBody': '这张卡片用来检查应用配置。\n\n1. 点下方 **验证**（检查卡片回调）。\n2. 再给我随便发一条消息，例如「hi」（检查消息事件）。',
+  'verify.cardButton': '验证',
+  'verify.callbackOk': '卡片回调正常。现在给机器人随便发一条消息。',
+  'verify.sendFailed': '验证卡片发送失败。'
 }

@@ -152,6 +152,14 @@ export const en = {
   'test.partial': 'Card sent, but {level} escalation failed.',
   'test.failed': 'Test ({level}) failed.',
 
+  // Setup verification card
+  'verify.cardTitle': 'Feishu Notify · setup check',
+  'verify.cardBody':
+    'This card checks your app setup.\n\n1. Tap **Verify** below (checks the card callback).\n2. Then send me any message, for example "hi" (checks message events).',
+  'verify.cardButton': 'Verify',
+  'verify.callbackOk': 'Card callback works. Now send the bot any message.',
+  'verify.sendFailed': 'Could not send the verification card.',
+
   // Worker
   'worker.qrConnected': 'Feishu bot app connected via QR scan.',
   'worker.reminderFailed': 'Reminder "{title}" failed.',
