@@ -317,6 +317,78 @@ describe('Feishu Notify worker', () => {
     assert.ok((await readdir(outboxDir)).includes('top-old.json'))
   })
 
+  test('sidebar saves outbox settings to plugin settings, applies them now, and rejects bad input', async () => {
+    const dirA = await mkdtemp(join(tmpdir(), 'feishu-worker-save-a-'))
+    const dirB = await mkdtemp(join(tmpdir(), 'feishu-worker-save-b-'))
+    tempDirs.push(dirA, dirB)
+    await mkdir(join(dirA, 'sent'))
+    const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
+    await writeFile(join(dirA, 'sent', 'old.json'), '{}', 'utf8')
+    await utimes(join(dirA, 'sent', 'old.json'), tenDaysAgo, tenDaysAgo)
+
+    const watches: { dir: string; closed: boolean }[] = []
+    const outboxWatchFn: WatchFn = (dir) => {
+      const w = {
+        dir,
+        closed: false,
+        close() {
+          w.closed = true
+        },
+        on() {
+          return w
+        }
+      }
+      watches.push(w)
+      return w
+    }
+    setWorkerTestOverrides({ disableTimers: true, enableOutboxWatch: true, outboxWatchFn, systemLocale: 'en-US' })
+    activeWorker = await mountWorker(workerModule, {
+      host: mockHost({ settings: { outboxDir: dirA, retentionDays: 30 } })
+    })
+
+    // Retention 30 -> 7: written back to plugin settings and the old file is cleaned up at once.
+    const res = await activeWorker.request('settings.saveOutbox', { retentionDays: '7', scanIntervalSeconds: '15' })
+    assert.deepEqual([...res.changed].sort(), ['retentionDays', 'scanIntervalSeconds'])
+    assert.equal(res.deleted, 1)
+    assert.equal(res.state.retentionDays, 7)
+    assert.equal(res.state.scanIntervalSeconds, 15)
+    assert.equal(activeWorker.host.data().settings.retentionDays, 7)
+    assert.equal(activeWorker.host.data().settings.scanIntervalSeconds, 15)
+    assert.deepEqual(await readdir(join(dirA, 'sent')), [])
+
+    // 0 disables cleanup.
+    const off = await activeWorker.request('settings.saveOutbox', { retentionDays: 0 })
+    assert.equal(off.state.retentionDays, 0)
+
+    // Folder change switches the watch immediately.
+    const moved = await activeWorker.request('settings.saveOutbox', { outboxDir: ` ${dirB} ` })
+    assert.deepEqual(moved.changed, ['outboxDir'])
+    assert.equal(activeWorker.host.data().settings.outboxDir, dirB)
+    const live = watches.filter((w) => !w.closed)
+    assert.equal(live.length, 1)
+    assert.equal(live[0]!.dir, dirB)
+
+    // Invalid input is rejected and nothing is saved, even fields that were valid.
+    await assert.rejects(
+      activeWorker.request('settings.saveOutbox', { retentionDays: '366', scanIntervalSeconds: '20' }),
+      /Must be between 0 and 365/
+    )
+    await assert.rejects(activeWorker.request('settings.saveOutbox', { scanIntervalSeconds: '1' }), /between 2 and 600/)
+    await assert.rejects(activeWorker.request('settings.saveOutbox', { retentionDays: '' }), /cannot be empty/)
+    await assert.rejects(activeWorker.request('settings.saveOutbox', { retentionDays: '2.5' }), /whole number/)
+    await assert.rejects(activeWorker.request('settings.saveOutbox', { outboxDir: '  ' }), /Outbox directory cannot be empty/)
+    assert.equal(activeWorker.host.data().settings.scanIntervalSeconds, 15)
+    assert.equal(activeWorker.host.data().settings.retentionDays, 0)
+
+    // Error text follows the language setting.
+    await activeWorker.request('settings.setLanguage', { language: 'zh' })
+    await assert.rejects(
+      activeWorker.request('settings.saveOutbox', { retentionDays: '-1' }),
+      /已发送\/失败文件保留天数.*必须在 0 到 365 之间/
+    )
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
   test('language setting switches worker text immediately; auto follows the reported Orca locale', async () => {
     const sentTitles: string[] = []
     const fetchFn: FetchLike = async (input, init) => {

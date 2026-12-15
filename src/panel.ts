@@ -14,6 +14,18 @@ import type {
 } from './protocol'
 import { buildManualConfigInput, buildTestRequestInput } from './panel-requests'
 import {
+  OUTBOX_FIELDS,
+  RETENTION_DAYS_RANGE,
+  SCAN_INTERVAL_RANGE,
+  checkOutboxDir,
+  checkRetentionDays,
+  checkScanInterval,
+  emptyOutboxDraft,
+  syncOutboxDraft,
+  type OutboxField,
+  type SettingCheck
+} from './settings-input'
+import {
   LANGUAGE_SETTINGS,
   resolveLang,
   translator,
@@ -204,6 +216,16 @@ const STYLES = `
     font-size: 12px;
     font-weight: 500;
   }
+  .field-error {
+    font-size: 11.5px;
+    color: #f87171;
+  }
+  input.invalid {
+    border-color: rgba(239, 68, 68, 0.7);
+  }
+  .num-input {
+    max-width: 120px;
+  }
   input, select {
     width: 100%;
     padding: 6px 8px;
@@ -307,6 +329,9 @@ let phoneConfirmOpen = false
 let busyAction = false
 let feedback: { tone: 'success' | 'warning' | 'error'; text: string } | null = null
 let countdownTimer: ReturnType<typeof setInterval> | null = null
+// Sidebar copy of the outbox settings; fields being edited survive state broadcasts.
+let outboxDraft = emptyOutboxDraft()
+let outboxFeedback: { tone: 'success' | 'warning' | 'error'; text: string } | null = null
 
 function orcaLocale(): string {
   try {
@@ -325,6 +350,7 @@ function tx(key: MessageKey, params?: MessageParams): string {
 
 function setState(next: PluginStateSnapshot): void {
   state = next
+  outboxDraft = syncOutboxDraft(outboxDraft, next)
   ui = translator(next.lang === 'zh' ? 'zh' : 'en')
 }
 
@@ -597,15 +623,6 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
     el('span', { class: 'mono' }, s.outboxDir)
   )
 
-  const outboxHint = el(
-    'div',
-    { class: 'muted' },
-    tx('conn.outboxHint', {
-      n: s.scanIntervalSeconds,
-      days: s.retentionDays > 0 ? tx('conn.keepDays', { n: s.retentionDays }) : tx('conn.keepForever')
-    })
-  )
-
   const languageSelect = el('select', { 'aria-label': tx('conn.language') })
   for (const option of LANGUAGE_SETTINGS) {
     languageSelect.append(el('option', { value: option }, tx(`lang.${option}`)))
@@ -616,18 +633,6 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
     const language = languageSelect.value as LanguageSetting
     void runAction(async () => {
       setState(await orca.plugin.request('settings.setLanguage', { language }))
-    })
-  })
-
-  const scanBtn = el('button', {}, tx('conn.scanNow'))
-  scanBtn.disabled = busyAction
-  scanBtn.addEventListener('click', () => {
-    void runAction(async () => {
-      const res = await orca.plugin.request('outbox.scanNow')
-      feedback = {
-        tone: 'success',
-        text: res.processed > 0 ? tx('conn.scanProcessed', { n: res.processed }) : tx('conn.scanEmpty')
-      }
     })
   })
 
@@ -705,13 +710,7 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
     { class: 'card' },
     header,
     kv,
-    outboxHint,
-    el(
-      'div',
-      { class: 'row-between' },
-      el('label', { class: 'switch-label' }, needsYouCheckbox, tx('conn.autoPush')),
-      scanBtn
-    ),
+    el('label', { class: 'switch-label' }, needsYouCheckbox, tx('conn.autoPush')),
     el('label', { class: 'switch-label' }, replyCheckbox, tx('conn.replyToggle')),
     el(
       'div',
@@ -725,6 +724,158 @@ function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
   if (s.needsYouLastError) {
     card.append(el('div', { class: 'banner warning' }, tx('conn.needsYouError', { error: s.needsYouLastError })))
   }
+  return card
+}
+
+const OUTBOX_CHECKS: Record<OutboxField, (raw: unknown) => SettingCheck<string | number>> = {
+  outboxDir: checkOutboxDir,
+  scanIntervalSeconds: checkScanInterval,
+  retentionDays: checkRetentionDays
+}
+
+function outboxFieldError(field: OutboxField): string | null {
+  if (!outboxDraft[field].dirty) return null
+  const res = OUTBOX_CHECKS[field](outboxDraft[field].text)
+  return res.ok ? null : tx(res.key, res.params)
+}
+
+function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
+  const header = el(
+    'div',
+    { class: 'card-header' },
+    el('h2', { class: 'card-title' }, tx('settings.outboxTitle'))
+  )
+
+  const fieldNodes: HTMLElement[] = []
+  const inputs: Partial<Record<OutboxField, HTMLInputElement>> = {}
+  const errorNodes: Partial<Record<OutboxField, HTMLElement>> = {}
+  const saveBtn = el('button', { class: 'primary' }, tx('settings.save'))
+  const resetBtn = el('button', {}, tx('settings.reset'))
+
+  const refreshControls = (): void => {
+    const anyDirty = OUTBOX_FIELDS.some((f) => outboxDraft[f].dirty)
+    const anyError = OUTBOX_FIELDS.some((f) => outboxFieldError(f) !== null)
+    saveBtn.disabled = busyAction || !anyDirty || anyError
+    resetBtn.disabled = busyAction || !anyDirty
+    for (const f of OUTBOX_FIELDS) {
+      const err = outboxFieldError(f)
+      inputs[f]?.classList.toggle('invalid', err !== null)
+      const node = errorNodes[f]
+      if (node) {
+        node.textContent = err ?? ''
+        node.hidden = err === null
+      }
+    }
+  }
+
+  const save = (): void => {
+    if (OUTBOX_FIELDS.some((f) => outboxFieldError(f) !== null)) return
+    const input: Record<string, string> = {}
+    for (const f of OUTBOX_FIELDS) {
+      if (outboxDraft[f].dirty) input[f] = outboxDraft[f].text.trim()
+    }
+    if (Object.keys(input).length === 0) {
+      outboxFeedback = { tone: 'warning', text: tx('settings.unchanged') }
+      render()
+      return
+    }
+    void runAction(async () => {
+      try {
+        const res = await orca.plugin.request('settings.saveOutbox', input)
+        for (const f of OUTBOX_FIELDS) outboxDraft[f] = { ...outboxDraft[f], dirty: false }
+        setState(res.state)
+        const parts = [
+          res.changed.includes('outboxDir')
+            ? tx('settings.savedDir', { dir: res.state.outboxDir })
+            : tx('settings.saved')
+        ]
+        if (res.deleted > 0) parts.push(tx('settings.cleaned', { n: res.deleted }))
+        outboxFeedback = { tone: res.changed.includes('outboxDir') ? 'warning' : 'success', text: parts.join(' ') }
+      } catch (err) {
+        outboxFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
+      }
+    })
+  }
+
+  const addField = (field: OutboxField, label: string, numeric: boolean, hint?: string): void => {
+    const input = el('input', {
+      type: 'text',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      'data-draft': field,
+      'aria-label': label,
+      ...(numeric ? { inputmode: 'numeric', class: 'num-input mono' } : { class: 'mono' })
+    })
+    input.value = outboxDraft[field].text
+    input.disabled = busyAction
+    input.addEventListener('input', () => {
+      const savedText = String(s[field])
+      outboxDraft[field] = { text: input.value, dirty: input.value.trim() !== savedText }
+      outboxFeedback = null
+      refreshControls()
+    })
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') save()
+    })
+    inputs[field] = input
+    const error = el('div', { class: 'field-error', role: 'alert' })
+    errorNodes[field] = error
+    fieldNodes.push(
+      el(
+        'div',
+        { class: 'field' },
+        el('label', {}, label),
+        input,
+        error,
+        hint ? el('div', { class: 'muted' }, hint) : null
+      )
+    )
+  }
+
+  addField('outboxDir', tx('settings.outboxDir'), false, tx('settings.outboxDirHint'))
+  addField('scanIntervalSeconds', tx('settings.scanInterval', { ...SCAN_INTERVAL_RANGE }), true)
+  addField('retentionDays', tx('settings.retentionDays', { ...RETENTION_DAYS_RANGE }), true)
+
+  saveBtn.addEventListener('click', save)
+  resetBtn.addEventListener('click', () => {
+    outboxDraft = syncOutboxDraft(emptyOutboxDraft(), s)
+    outboxFeedback = null
+    render()
+  })
+
+  const scanBtn = el('button', {}, tx('conn.scanNow'))
+  scanBtn.disabled = busyAction
+  scanBtn.addEventListener('click', () => {
+    void runAction(async () => {
+      const res = await orca.plugin.request('outbox.scanNow')
+      outboxFeedback = {
+        tone: 'success',
+        text: res.processed > 0 ? tx('conn.scanProcessed', { n: res.processed }) : tx('conn.scanEmpty')
+      }
+    })
+  })
+
+  const summary = el(
+    'div',
+    { class: 'muted' },
+    tx('conn.outboxHint', {
+      n: s.scanIntervalSeconds,
+      days: s.retentionDays > 0 ? tx('conn.keepDays', { n: s.retentionDays }) : tx('conn.keepForever')
+    })
+  )
+
+  const card = el(
+    'section',
+    { class: 'card' },
+    header,
+    ...fieldNodes,
+    el('div', { class: 'row-between' }, el('div', { class: 'row' }, saveBtn, resetBtn), scanBtn),
+    summary
+  )
+  if (outboxFeedback) {
+    card.append(el('div', { class: `banner ${outboxFeedback.tone}` }, outboxFeedback.text))
+  }
+  refreshControls()
   return card
 }
 
@@ -1044,9 +1195,29 @@ function renderTestCard(s: PluginStateSnapshot): HTMLElement {
   return card
 }
 
+/** Re-rendering replaces the DOM; keep the caret in a draft field the person is typing in. */
+function captureDraftFocus(): (() => void) | null {
+  const active = document.activeElement
+  if (!(active instanceof HTMLInputElement)) return null
+  const key = active.getAttribute('data-draft')
+  if (!key) return null
+  const { selectionStart, selectionEnd } = active
+  return () => {
+    const next = document.querySelector<HTMLInputElement>(`input[data-draft="${key}"]`)
+    if (!next || next.disabled) return
+    next.focus()
+    try {
+      next.setSelectionRange(selectionStart, selectionEnd)
+    } catch {
+      // Some input types do not support selection ranges.
+    }
+  }
+}
+
 function render(): void {
   const root = document.getElementById('app')
   if (!root) return
+  const restoreFocus = captureDraftFocus()
   root.replaceChildren()
 
   if (!state) {
@@ -1064,6 +1235,7 @@ function render(): void {
   } else {
     container.append(
       renderConnectionDetailsCard(state),
+      renderOutboxSettingsCard(state),
       renderReplySelfCheckCard(state),
       renderSetupCard(state),
       renderTestCard(state)
@@ -1071,6 +1243,7 @@ function render(): void {
   }
 
   root.append(container)
+  restoreFocus?.()
   syncCountdownTimer()
 }
 

@@ -7,11 +7,13 @@ import type {
   FeishuDomain,
   ManualConfigInput,
   OrcaBotSummary,
+  OutboxSettingsInput,
   PluginStateSnapshot,
   QrSessionState,
   ReminderLevel,
   ReminderPayload,
   ReplyRecord,
+  SaveOutboxOutput,
   SendTestInput,
   SendTestOutput
 } from './protocol'
@@ -40,6 +42,16 @@ import {
   type ExecOrcaFn
 } from './needs-you'
 import { NeedsYouReplyHandler } from './reply-handler'
+import {
+  OUTBOX_FIELDS,
+  RETENTION_DAYS_RANGE,
+  SCAN_INTERVAL_RANGE,
+  checkOutboxDir,
+  checkRetentionDays,
+  checkScanInterval,
+  type OutboxField,
+  type SettingCheck
+} from './settings-input'
 import {
   SECRET_KEYS,
   STORAGE_KEYS,
@@ -186,8 +198,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         ? all.outboxDir.trim()
         : DEFAULT_OUTBOX_DIR
     const scanIntervalSeconds =
-      typeof all.scanIntervalSeconds === 'number' && all.scanIntervalSeconds >= 2
-        ? Math.floor(all.scanIntervalSeconds)
+      typeof all.scanIntervalSeconds === 'number' && all.scanIntervalSeconds >= SCAN_INTERVAL_RANGE.min
+        ? Math.min(SCAN_INTERVAL_RANGE.max, Math.floor(all.scanIntervalSeconds))
         : DEFAULT_SCAN_INTERVAL_SECONDS
     const retentionDays = normalizeRetentionDays(all.retentionDays)
     const needsYouEnabled = all.needsYouEnabled === true
@@ -665,6 +677,92 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
+  const FIELD_LABEL_KEYS = {
+    outboxDir: 'settings.outboxDir',
+    scanIntervalSeconds: 'settings.scanInterval',
+    retentionDays: 'settings.retentionDays'
+  } as const
+  const FIELD_CHECKS: Record<OutboxField, (raw: unknown) => SettingCheck<string | number>> = {
+    outboxDir: checkOutboxDir,
+    scanIntervalSeconds: checkScanInterval,
+    retentionDays: checkRetentionDays
+  }
+
+  // Last applied outbox settings, so changes from the sidebar and from Orca's Settings page
+  // take effect the same way (re-watch, re-time, clean up now).
+  let appliedOutbox: { outboxDir: string; scanIntervalSeconds: number; retentionDays: number } | null = null
+
+  let outboxSaving = 0
+  let applyChain: Promise<unknown> = Promise.resolve()
+
+  /** Applies outbox setting changes now (one at a time); returns how many expired files were removed. */
+  function applyOutboxSettings(): Promise<{ changed: OutboxField[]; deleted: number }> {
+    const run = applyChain.then(applyOutboxSettingsNow, applyOutboxSettingsNow)
+    applyChain = run.catch(() => undefined)
+    return run
+  }
+
+  async function applyOutboxSettingsNow(): Promise<{ changed: OutboxField[]; deleted: number }> {
+    if (disposed) return { changed: [], deleted: 0 }
+    const { outboxDir, scanIntervalSeconds, retentionDays } = await readSettings()
+    const next = { outboxDir, scanIntervalSeconds, retentionDays }
+    const prev = appliedOutbox
+    appliedOutbox = next
+    if (!prev) return { changed: [], deleted: 0 }
+    const changed = OUTBOX_FIELDS.filter((f) => prev[f] !== next[f])
+    if (changed.length === 0) return { changed, deleted: 0 }
+    if (changed.includes('scanIntervalSeconds')) await refreshTimers()
+    if (changed.includes('outboxDir')) {
+      await syncOutboxWatch()
+      void runOutboxScan()
+    }
+    let deleted = 0
+    if (changed.includes('outboxDir') || changed.includes('retentionDays')) {
+      deleted = (await runCleanupIfDue(true)).deleted
+    }
+    return { changed, deleted }
+  }
+
+  /** Validates every given field first (nothing is saved if one is invalid), then saves and applies. */
+  async function saveOutboxSettings(input: OutboxSettingsInput): Promise<SaveOutboxOutput> {
+    await refreshLang()
+    if (!appliedOutbox) await applyOutboxSettings()
+    const updates: [OutboxField, string | number][] = []
+    for (const field of OUTBOX_FIELDS) {
+      if (!(field in input)) continue
+      const res = FIELD_CHECKS[field](input[field])
+      if (!res.ok) {
+        const error = t(res.key, res.params)
+        throw new Error(
+          field === 'outboxDir' && res.key === 'worker.outboxRequired'
+            ? error
+            : t('settings.err.field', {
+                field: t(FIELD_LABEL_KEYS[field], field === 'outboxDir' ? undefined : rangeOf(field)),
+                error
+              })
+        )
+      }
+      updates.push([field, res.value])
+    }
+    // While saving, the settings listener leaves applying to this call so the result it
+    // reports (what changed, how many files were cleaned up) is complete.
+    outboxSaving++
+    try {
+      const current = await orca.settings.get()
+      for (const [field, value] of updates) {
+        if (current[field] !== value) await orca.settings.set(field, value)
+      }
+      const { changed, deleted } = await applyOutboxSettings()
+      return { state: await broadcastState(), changed, deleted }
+    } finally {
+      outboxSaving--
+    }
+  }
+
+  function rangeOf(field: 'scanIntervalSeconds' | 'retentionDays'): { min: number; max: number } {
+    return field === 'scanIntervalSeconds' ? { ...SCAN_INTERVAL_RANGE } : { ...RETENTION_DAYS_RANGE }
+  }
+
   // Register panel <-> worker RPC handlers
   orca.panels.handle('state.get', async () => buildSnapshot())
 
@@ -736,12 +834,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('settings.setOutboxDir', async (input) => {
-    const dir = typeof input?.outboxDir === 'string' ? input.outboxDir.trim() : ''
-    if (!dir) throw new Error(t('worker.outboxRequired'))
-    await orca.settings.set('outboxDir', dir)
-    await syncOutboxWatch()
-    return broadcastState()
+    const { state } = await saveOutboxSettings({ outboxDir: input?.outboxDir ?? '' })
+    return state
   })
+
+  orca.panels.handle('settings.saveOutbox', async (input: OutboxSettingsInput) => saveOutboxSettings(input ?? {}))
 
   orca.panels.handle('bots.refresh', async () => {
     await refreshAvailableBots()
@@ -809,11 +906,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.log('Feishu Notify worker activated (v0.2.0)')
 
   void refreshLang()
+  void applyOutboxSettings()
 
+  // Fires for edits on Orca's Settings page as well as our own writes; applyOutboxSettings only
+  // acts on values that differ from what was last applied, so the sidebar's save is not repeated.
   const settingsSub = orca.settings.onDidChange(() => {
-    void Promise.all([refreshTimers(), syncWsConnection(false), syncOutboxWatch(), refreshLang()]).then(() =>
-      broadcastState()
-    )
+    void Promise.all([
+      refreshTimers(),
+      syncWsConnection(false),
+      syncOutboxWatch(),
+      refreshLang(),
+      outboxSaving > 0 ? undefined : applyOutboxSettings()
+    ]).then(() => broadcastState())
   })
 
   if (!disableTimers) {

@@ -136,6 +136,21 @@ export interface SendTestOutput {
   record: DeliveryRecord
 }
 
+/** Outbox settings edited in the sidebar; only the fields given are changed. Numbers may arrive as text. */
+export interface OutboxSettingsInput {
+  outboxDir?: string
+  scanIntervalSeconds?: number | string
+  retentionDays?: number | string
+}
+
+export interface SaveOutboxOutput {
+  state: PluginStateSnapshot
+  /** Fields whose saved value actually changed. */
+  changed: ('outboxDir' | 'scanIntervalSeconds' | 'retentionDays')[]
+  /** Files removed by the immediate cleanup run (when the folder or retention changed). */
+  deleted: number
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'state.get': { output: PluginStateSnapshot }
@@ -146,6 +161,7 @@ declare module 'orca' {
     'settings.setNeedsYou': { input: { enabled: boolean }; output: PluginStateSnapshot }
     'settings.setSelectedBots': { input: { bots: string[] }; output: PluginStateSnapshot }
     'settings.setOutboxDir': { input: { outboxDir: string }; output: PluginStateSnapshot }
+    'settings.saveOutbox': { input: OutboxSettingsInput; output: SaveOutboxOutput }
     'bots.refresh': { output: PluginStateSnapshot }
     'settings.setReplyEnabled': { input: { enabled: boolean }; output: PluginStateSnapshot }
     'ws.reconnect': { output: PluginStateSnapshot }
