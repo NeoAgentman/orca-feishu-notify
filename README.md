@@ -1,60 +1,83 @@
-# Feishu Notify for Orca (v0.2)
+# Feishu Notify for Orca
 
-An Orca plugin (`trusted-worker` + two-tab HTML sidebar panel) that sends important reminders to yourself on Feishu or Lark (plain interactive cards, in-app urgent buzzes, phone-call urgent buzzes) and lets you **reply to Orca Bot "Needs you" items directly from Feishu**. Zero external runtime dependencies, 100% TypeScript.
+**English** | [简体中文](README.zh-CN.md)
+
+Get important reminders from [Orca](https://github.com/stablyai/orca) on Feishu or Lark, and answer your bots' **Needs you** items right from the chat.
+
+> **Beta.** Version `0.3.0-beta.1`. Please [report problems](https://github.com/NeoAgentman/orca-feishu-notify/issues).
+
+| Records | Settings | Setup guide |
+|---|---|---|
+| ![Records tab](docs/images/records-en.png) | ![Settings tab](docs/images/settings-en.png) | ![Setup guide: checks](docs/images/guide-3-checks-en.png) |
 
 ## Features
 
-- **Two-Tab Sidebar Panel**:
-  - **Records (记录)** *(default when configured)*: Compact 1-line connection & WebSocket status bar, recent Needs-you replies (last 10), and recent deliveries (last 20).
-  - **Settings (设置)** *(auto-opened when unconfigured; remembers last tab)*: Connection details, multi-bot checkboxes (`orca bot list --json`), Reply Self-Check with Open Platform deep links, App Setup (QR / Manual), and Test Reminders.
-- **QR Scan-to-Create App (OAuth Device Flow)**: Generates a QR code inside the sidebar panel with pre-filled tenant scopes (`im:message`, `im:message:send_as_bot`, `im:message.p2p_msg:readonly`, `im:message.urgent`, `im:message.urgent:sms`, `im:message.urgent:phone`), event (`im.message.receive_v1`), and callback (`card.action.trigger`), and automatically captures your `open_id`. Includes a Manual Setup fallback.
-- **Keychain-Only Secrets**: App ID and App Secret are stored exclusively in Orca's encrypted `secrets:own` store. The panel never displays your App Secret.
-- **Three Delivery Levels**:
-  - `normal`: Feishu interactive card (title, markdown body, optional link button, optional `from` sender note).
-  - `urgent`: Card + in-app buzz (`urgent_app`).
-  - `phone`: Card + phone-call buzz (`urgent_phone`). Never retries failed buzz calls so enterprise quota is never wasted.
-- **Reply to Needs you from Feishu (v0.2, WebSocket Long Connection)**:
-  - Supports multiple Orca bots (select via checkboxes in Settings; migrates legacy `needsYouBotName` automatically).
-  - Needs-you cards render one button group per unanswered `ask` (highlighting the recommended option) and support quote-replying with custom text.
-  - Strictly scoped to answering Needs-you items from the owner's `open_id` — no free-form chat or other commands. Button payloads carry only `{ kind, botName, itemNumber, askEventId, optionIndex }`; every click re-verifies live item status, bot ownership, and unanswered `askEventId` via `orca bot item show`, writes the answer back to Orca, updates the Feishu card in-place to `✅ 已回复`, and removes buttons.
-  - Pure TypeScript Feishu WebSocket client (`pbbp2` protobuf + Node 24 built-in `WebSocket`) with exponential-backoff reconnect (up to 60s).
-  - **Known Limitation**: Replies rely on the local Orca worker's WebSocket long connection and cannot be received while Orca is closed.
-- **Local Outbox Folder & CLI (`bin/notify.ts`)**: Drop `*.json` files into `~/.feishu-notify/outbox/` (configurable in Settings). Supports 24-hour `dedupeKey` deduplication and optional `from` sender label. The worker watches the outbox folder, so reminders written there are sent almost immediately; a periodic scan (every 60 seconds by default) acts as a fallback.
+- **Three reminder levels**: a plain card, an in-app urgent buzz, or a phone-call buzz for real emergencies.
+- **Needs you on Feishu.** New Needs you items from the Orca bots you pick arrive as cards. Answer with a tap on an option button or by quoting the card with your own text; the answer is written back to Orca and the card turns into "✅ Replied".
+- **Outbox folder.** Scripts and agents send a reminder by writing a small JSON file. Delivery is almost immediate, with 24-hour de-duplication, and archives are cleaned up automatically.
+- **CLI** (`bin/notify.ts`) and an **agent skill** that teaches Orca bots when and how to remind you.
+- **Guided setup.** Create the Feishu app by scanning a QR code, let the plugin check permissions and events, send a test reminder, and install the agent skill with one click.
+- **Private by design.** Secrets stay in Orca's encrypted storage, and only your own Feishu account can answer.
+- English and Chinese UI. No runtime dependencies.
 
-## For Orca bots (agent skill)
+## Requirements
 
-`skills/feishu-notify/` contains a generic agent skill that tells an agent how and when to send reminders. Orca's plugin manifest cannot contribute skills to agents yet (`contributes.skills` is reserved), so install it by hand:
+- **Orca 1.4.246** or newer.
+- A **Feishu or Lark enterprise self-built app** ("企业自建应用"). The setup guide can create it for you by QR code. You need permission to create apps in your organization, and an admin may have to approve the app version.
+- **Node.js 22.18+ or 24+**, only if you use the `bin/notify.ts` CLI. The plugin itself runs inside Orca.
 
-1. Copy `skills/feishu-notify/SKILL.md` and `skills/feishu-notify/rules.template.md` into your bot's home at `skills/feishu-notify/`. Orca links a bot's `skills` folder to every agent that bot can use.
-2. In the copied `SKILL.md`, replace `<plugin-dir>` with the real path of this plugin folder.
-3. First use: the skill keeps the user's rules in `~/.feishu-notify/rules.md` (on Windows, the same path under your user folder). If that file is missing, the agent does not send anything. It asks you for the `notify.ts` path and outbox folder, which situations get which level (starting from the default table in `rules.template.md`), and whether to enable phone urgent. It then writes `rules.md`, shows it to you, and carries on. Later, say "change my Feishu reminder rules" and the agent edits that file.
-
-## Language (中文 / English)
-
-The plugin is bilingual. The **Language** setting (also switchable in the sidebar **Settings** tab, effective immediately without a reload) accepts:
-
-- **Auto** (default): Chinese when Orca's UI language (or, before the panel has opened, the system locale) is Chinese; English otherwise.
-- **中文** or **English**.
-
-It covers all panel text, desktop notifications, error messages, and the fixed text the plugin sends to Feishu (Needs you card title prefix, hints, "✅ Replied" status, test reminders). Your own content — reminder titles and bodies, item titles and questions — is never translated. All strings live in `src/i18n.ts`. Orca's manifest has no localization support, so setting titles in Orca Settings are shown as "中文 / English".
-
-## Capabilities Requested
-
-- `secrets:own` — Store Feishu App ID and App Secret in Orca's encrypted secret store.
-- `storage:own` — Store non-secret config, selected bots, tracked Needs-you card map (max 200), 24h dedupe keys, recent deliveries (20), and recent replies (10).
-- `settings:own` — Read and update plugin settings.
-- `notifications:show` — Show desktop notifications on QR connection success or delivery errors.
-
-## Local Development & Testing
+## Installation
 
 ```sh
-orca plugin validate . --json
-orca plugin check . --json
-orca plugin test . --json
-orca plugin dev load /path/to/orca-feishu-notify --json
+orca plugin install NeoAgentman/orca-feishu-notify
 ```
 
-## Outbox JSON Format & CLI (`bin/notify.ts`)
+Approve the requested capabilities when Orca asks, then open the **Feishu Notify** panel (bell icon) in the sidebar.
+
+The plugin asks for these capabilities:
+
+| Capability | Used for |
+|---|---|
+| `secrets:own` | App ID and App Secret, in Orca's encrypted storage |
+| `storage:own` | Non-secret settings, recent records, dedupe keys, guide progress |
+| `settings:own` | Reading and updating the plugin's settings |
+| `notifications:show` | Desktop notifications for setup results and delivery errors |
+
+## Quick start
+
+The first time you open the panel, a setup guide walks you through seven steps. Your progress is saved, so you can close the panel and come back later.
+
+1. **Welcome.**
+2. **Create the app.** Scan the QR code with Feishu or Lark. This creates an app with the bot, permissions, event and callback already filled in, and saves your `open_id` as the only recipient. If you already have an app, use **Manual Setup** instead and enter its App ID, App Secret and your `open_id`.
+3. **Checks.** The plugin checks what it can by itself and sends you a verification card. Tap **Verify** on the card and send the bot any message; both checks then turn green. Urgent permissions can only be confirmed in the Feishu Open Platform, so you tick those by hand.
+4. **Settings.** Choose the Orca bots whose Needs you items should reach you, the outbox folder and the language.
+5. **Test.** Send yourself a test reminder and confirm it arrived.
+6. **Skill** (optional). Install the agent skill into your Orca bots.
+7. **Done.** A summary of what was set up.
+
+| 1 Welcome | 2 App | 3 Checks | 4 Settings |
+|---|---|---|---|
+| ![](docs/images/guide-1-welcome-en.png) | ![](docs/images/guide-2-app-en.png) | ![](docs/images/guide-3-checks-en.png) | ![](docs/images/guide-4-settings-en.png) |
+
+| 5 Test | 6 Skill | 7 Done |
+|---|---|---|
+| ![](docs/images/guide-5-test-en.png) | ![](docs/images/guide-6-skill-en.png) | ![](docs/images/guide-7-done-en.png) |
+
+The QR code in these screenshots is a placeholder. You can skip the guide at any time and run it again later from **Settings → Run setup guide again**. Installs that are already configured never see it automatically.
+
+## Usage
+
+### Reminder levels
+
+| Level | What you get | Notes |
+|---|---|---|
+| `normal` | An interactive card: title, Markdown body, optional link button and "from" label | Default |
+| `urgent` | The card plus an in-app urgent buzz | Uses the `im:message.urgent` permission |
+| `phone` | The card plus a phone-call buzz | Places a real phone call. Uses your organization's urgent quota, so failed buzzes are not retried |
+
+### Outbox JSON
+
+Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`):
 
 ```json
 {
@@ -67,51 +90,141 @@ orca plugin dev load /path/to/orca-feishu-notify --json
 }
 ```
 
+| Field | Required | Description |
+|---|---|---|
+| `level` | no | `normal` (default), `urgent` or `phone` |
+| `title` | yes | Card title |
+| `body` | yes | Card body, Markdown |
+| `url` | no | `https://` link shown as a button |
+| `dedupeKey` | no | Reminders with the same key are sent at most once per 24 hours |
+| `from` | no | Sender label shown on the card |
+
+- **Write atomically.** Write the file under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still cannot be parsed after about 10 seconds are moved to `failed/`.
+- **Archives.** Processed files move to `sent/` or `failed/`; a failed file gets a `.error.json` file next to it that explains the error. Archives older than the retention setting are deleted. Unsent files at the top level are never deleted.
+- **Orca closed?** Reminders wait in the outbox and are sent when Orca starts.
+
+### CLI
+
 ```sh
 node bin/notify.ts \
   --level urgent \
   --title "Server disk above 90%" \
-  --body "Host **prod-1** is at 93% disk usage." \
+  --body "Host **build-1** is at 93% disk usage." \
   --from "Monitor" \
-  --dedupe-key "disk-prod-1-2026-12-15"
+  --dedupe-key "disk-build-1-2026-12-15"
 ```
 
-`bin/notify.ts` needs Node.js 22.18+ or 24+ (built-in TypeScript type stripping). On macOS/Linux you can also run `./bin/notify.ts` directly; on Windows there is no shebang support, so always use `node bin/notify.ts ...`. Use `--outbox <dir>` or the `FEISHU_NOTIFY_OUTBOX` environment variable when your outbox is not the default.
+| Option | Description |
+|---|---|
+| `--level <normal\|urgent\|phone>` | Reminder level (default `normal`) |
+| `--title <text>` | Card title (required) |
+| `--body <markdown\|->` | Card body; `-` reads it from stdin (required) |
+| `--url <https://...>` | Optional link button |
+| `--dedupe-key <key>` | Optional 24-hour de-duplication key |
+| `--from <name>` | Optional sender label |
+| `--outbox <dir>` | Outbox folder (default `$FEISHU_NOTIFY_OUTBOX` or `~/.feishu-notify/outbox`) |
 
-**Writing reminders from any language.** The CLI is optional: any program can send a reminder by writing a JSON file in the format above into the outbox folder. To avoid the worker reading a half-written file, write it first under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still fail to parse after about 10 seconds are moved to `failed/`.
+On macOS and Linux you can also run `./bin/notify.ts` directly. Windows has no shebang support, so use `node bin/notify.ts`.
 
-**Delivery & archives.** The worker watches the outbox folder (top level only) and sends new files almost immediately; a periodic scan (default every 60 seconds) is only a fallback. Processed files are moved to `sent/` or `failed/` (with a `.error.json` sidecar explaining the error). Files in `sent/` and `failed/` older than the **Keep sent/failed files (days)** setting (default 30, range 1–365, `0` disables) are deleted at startup and once a day; unsent files at the top level are never deleted.
+### Needs you
 
-**Windows.** Paths accept `~`, `~/` and `~\`. File watching uses a non-recursive `fs.watch`, which Windows supports. If Windows briefly locks a file (antivirus, indexer, writer still open), moving it is retried, and a reminder that was already delivered is never sent twice.
+With **Auto-push Needs you** on, the plugin checks the selected bots every 30 seconds by default and sends one card per new item. Each open question gets a row of option buttons, with the recommended option highlighted. To answer in your own words, **quote the card** in Feishu and type your reply.
 
----
+Before an answer is written back, the plugin checks that it came from your `open_id`, that the bot is still selected, and that the question is still open. Then it updates the card in place.
 
-## 中文说明
+> **Only quoted replies count.** A plain message to the bot that does not quote a Needs you card is dropped silently: there is no reply and it is not forwarded anywhere. The bot is not a chat assistant.
 
-**Feishu Notify (v0.2)** 是面向本人的 Orca 飞书/Lark 重要提醒插件，支持三级提醒（普通卡片 / 应用内加急 / 电话加急）以及**在飞书内直接回复 Orca Bot 的 Needs you 事项**（仅限回答 Needs you，不做自由聊天）。
+### Agent skill for Orca bots
 
-- **双标签页侧边栏**：
-  - **记录**（已配置时默认打开）：顶部一行显示连接与长连接状态，下方展示最近 10 条 Needs you 回复记录与最近 20 条发送记录。
-  - **设置**（未配置时自动打开，记住上次选择）：连接详情、多 Bot 勾选（来自 `orca bot list`）、回复开关与「回复功能自检」（带开放平台直达链接）、扫码/手动配置、测试按钮。
-- **在飞书回复 Needs you**：
-  - 推送 Needs you 时读取未答 `ask`，为每个未答问题生成一组选项按钮（推荐项高亮），也支持直接引用卡片回复文字。
-  - 安全限制：仅认扫码人 `open_id`；按钮 `value` 不含答案文字，回调时重新 `item show` 校验事项状态、归属 Bot 在勾选列表内、且该 `ask` 仍未答；幂等防重复点击；写回 Orca 后原地将卡片更新为绿色「✅ 已回复」并移除按钮。
-  - **已知限制**：长连接运行在本地 Orca Worker 中，**Orca 关闭期间无法接收飞书回复**；断线时自动指数退避重连（最长 60 秒）。
-- **本地发件箱与命令行（`bin/notify.ts`）**：把 `*.json` 提醒写入发件箱目录（默认 `~/.feishu-notify/outbox/`，可在设置中修改）。插件监听该目录，写入发件箱的提醒基本即时发出，定时扫描 60 秒兜底。
-  - 运行 CLI 需要 Node.js 22.18+ 或 24+。Windows 不支持 shebang，请用 `node bin/notify.ts ...` 调用（macOS/Linux 也可直接 `./bin/notify.ts`）。
-  - 任何语言都能发提醒：按上面的 JSON 格式往发件箱写文件即可。为避免读到写了一半的文件，先写成以 `.` 开头（或不以 `.json` 结尾）的临时文件，再在同一目录内改名为唯一的 `*.json`。约 10 秒后仍无法解析的文件会移入 `failed/`。
-  - 处理过的文件移入 `sent/` 或 `failed/`（附 `.error.json` 说明错误）。设置项「保留天数」（默认 30，可设 1–365，0 表示不清理）控制自动清理：启动时清理一次，之后每天一次，只删除 `sent/` 和 `failed/` 中超期的文件，发件箱顶层未发出的文件绝不删除。
-  - Windows：路径支持 `~`、`~/`、`~\`；文件监听使用非递归 `fs.watch`（Windows 支持）；文件被短暂占用（杀毒、索引、写入方未关闭）时会重试移动，已发出的提醒不会重复发送。
-- **给 Orca bot 用（agent 技能）**：`skills/feishu-notify/` 是通用版提醒技能，告诉 agent 怎么发、什么时候发。Orca 插件 manifest 目前不能直接给 agent 贡献技能（`contributes.skills` 为保留字段），需要手动安装：
-  1. 把 `skills/feishu-notify/SKILL.md` 和 `rules.template.md` 复制到 bot home 的 `skills/feishu-notify/` 下（Orca 会把 bot 的 skills 目录链接给它能用的所有 agent）。
-  2. 把复制后的 `SKILL.md` 里命令中的 `<plugin-dir>` 改成本插件目录的实际路径。
-  3. 首次使用：规则存在用户自己的 `~/.feishu-notify/rules.md`（Windows 为用户目录下同名路径）。文件不存在时 agent 先不发提醒，而是问你 `notify.ts` 路径和发件箱目录、哪些情况发什么级别（以 `rules.template.md` 的默认建议表为起点）、是否启用电话加急，然后写好 `rules.md` 给你看过再继续。以后说「改一下飞书提醒规则」，agent 会直接改这个文件。
-- **中英双语**：设置项「语言 / Language」可选「自动」（默认：Orca 界面语言为中文时用中文，否则英文；面板未打开过时参考系统语言）、「中文」、「English」，也可在侧边栏「设置」标签页直接切换，立即生效。范围包括面板全部文字、桌面通知、错误信息，以及发到飞书的固定文字（Needs you 卡片标题前缀、提示、「✅ 已回复」状态、测试提醒）；你自己写的提醒标题/正文、事项标题和问题不会被翻译。文案集中在 `src/i18n.ts`。Orca 的 manifest 不支持多语言，所以 Orca 设置页里的设置项标题写成「中文 / English」。
-- **现有应用手动补开配置（飞书开放平台）**：
-  1. 权限管理：开启 `im:message.p2p_msg:readonly`（用于引用卡片文字回复）。
-  2. 事件与回调：订阅方式选择「使用长连接接收事件（WebSocket）」，订阅事件 `im.message.receive_v1` 和回调 `card.action.trigger`。
-  3. 创建并发布应用新版本使配置生效。
+`skills/feishu-notify/` tells an agent when to send a reminder and how (by writing to the outbox through `bin/notify.ts`). Install it with one click in the guide's **Skill** step. The plugin copies it to `~/.orca/bots/<bot>/skills/feishu-notify/` and fills in the plugin path and your outbox folder.
+
+To install it by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/` and replace `<plugin-dir>` with the plugin's folder.
+
+The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed. It saves your answers in `~/.feishu-notify/rules.md`. Edit that file, or ask the agent to change it, at any time.
+
+## Configuration
+
+These settings are in Orca's plugin settings and also in the panel:
+
+| Setting | Key | Default | Description |
+|---|---|---|---|
+| Outbox folder | `outboxDir` | `~/.feishu-notify/outbox` | Folder watched for `*.json` reminders (top level only). `~` is your home folder |
+| Fallback scan interval | `scanIntervalSeconds` | `60` | 2–600 seconds. New files are picked up by the file watch almost immediately; the scan only catches anything it missed |
+| Keep sent/failed files | `retentionDays` | `30` | 0–365 days; `0` disables cleanup. Runs at startup and once a day |
+| Auto-push Needs you | `needsYouEnabled` | `false` | Send new Needs you items from the selected bots. The setup guide recommends turning it on |
+| Needs you poll interval | `needsYouIntervalSeconds` | `30` | 10–600 seconds |
+| Reply to Needs you from Feishu | `replyEnabled` | `true` | Keep the long connection open to receive button clicks and quoted replies |
+| Language | `language` | `auto` | `auto`, `zh` or `en`. Auto follows Orca's UI language, or the system language before the panel first opens |
+| Legacy bot name | `needsYouBotName` | — | Old single-bot setting, migrated to the bot list automatically. Leave it empty |
+
+These are set only in the panel:
+
+| Item | Where |
+|---|---|
+| App ID, App Secret | Guide step 2 or Settings → App Setup. Stored in Orca's encrypted storage |
+| Region (Feishu or Lark) and recipient `open_id` | Captured by the QR flow, or entered in Manual Setup |
+| Watched bots | Settings → Watched Bots (from `orca bot list`) |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Local["Your computer"]
+    A["Scripts / agents"] -->|"write *.json"| O[("Outbox folder")]
+    C["bin/notify.ts"] -->|"write *.json"| O
+    O -->|"file watch + fallback scan"| W["Feishu Notify worker<br/>(inside Orca)"]
+    B["Orca bots"] -->|"Needs you items<br/>(orca bot CLI)"| W
+    W -->|"write answers"| B
+  end
+  W -->|"HTTPS: cards, urgent buzz"| F["Feishu / Lark Open Platform"]
+  F -->|"WebSocket long connection:<br/>button clicks, quoted replies"| W
+  F <--> U["You, in Feishu / Lark"]
+```
+
+- **Sending.** The worker watches the outbox folder with a non-recursive file watch and sends new files almost immediately. A periodic scan is a fallback that also restarts the watch if it stopped. Each file is sent once, then moved to `sent/` or `failed/`.
+- **Needs you.** The worker polls the selected bots through the `orca` CLI and sends one card per new item. It remembers up to 200 cards so it can update them later.
+- **Replies.** The worker keeps a Feishu WebSocket long connection (no public URL or server needed) and receives `card.action.trigger` callbacks and `im.message.receive_v1` events through it. It reconnects with exponential backoff, up to 60 seconds between attempts.
+
+## Security & privacy
+
+- The App ID and App Secret are stored **only in Orca's encrypted secret storage**. The panel never shows the App Secret.
+- **Only your `open_id`** can answer. Clicks and messages from anyone else are ignored. Button payloads carry identifiers only, never answer text.
+- **Message bodies are not logged.** Logs contain reminder titles and delivery status only.
+- Local plugin storage keeps the last 20 deliveries (titles and status) and the last 10 replies, including the answer text you sent. Nothing is sent anywhere except the Feishu or Lark Open Platform. There is no telemetry.
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| The test reminder does not arrive | Run the guide's **Checks** step. Make sure the bot capability is enabled, `im:message` and `im:message:send_as_bot` are granted, and **a version is published** (Open Platform → Version Management). The app must be available to you |
+| "Card callback" or "Message event" stays "Not yet" | In the Open Platform, open **Events & Callbacks**, choose **Receive events through persistent connection** for both events and callbacks, then add the `im.message.receive_v1` event and the `card.action.trigger` callback. Add the `im:message.p2p_msg:readonly` permission. **Publish a new version** after any change. Then press **Send again** in the guide |
+| Buttons on Needs you cards do nothing | The long connection must be connected (shown as "WS: Connected" in Records). Check that **Reply to Needs you from Feishu** is on and the bot is selected under Watched Bots |
+| No replies while Orca is closed | Expected. The long connection runs inside Orca, so clicks and replies are only received while Orca is open |
+| Urgent or phone buzz fails | Grant `im:message.urgent`, `im:message.urgent:sms` and `im:message.urgent:phone`, and publish a new version. Urgent buzzes use your organization's quota |
+| A reminder file ended up in `failed/` | Read the `.error.json` file next to it |
+
+## Limitations
+
+- **Orca must be running** to send reminders and to receive answers. Reminders written while Orca is closed are sent later; button clicks made while it is closed are lost.
+- **Plain messages are ignored.** Only answers to Needs you cards (buttons or quoted replies) are accepted. Anything else is dropped silently.
+- **One recipient**: the owner who created or configured the app.
+- **Urgent permissions cannot be detected automatically.** Checking them would mean sending a real buzz, so you confirm them by hand in the guide.
+- **One-click skill install** relies on Orca's bot home layout (`~/.orca/bots/<bot>/bot.json`). If a bot's home cannot be found, the guide shows manual steps instead.
+- The panel shows the last 20 deliveries and the last 10 replies.
+- Needs you is polled (every 30 seconds by default), not pushed by Orca.
+
+## Roadmap
+
+- Contribute the agent skill through the plugin manifest once Orca supports it.
+
+Ideas and votes are welcome in [issues](https://github.com/NeoAgentman/orca-feishu-notify/issues).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, checks and commit conventions. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT
+[MIT](LICENSE)
