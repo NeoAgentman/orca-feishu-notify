@@ -561,10 +561,16 @@ describe('Feishu Notify worker', () => {
 
   test('setup guide: checks, verification card and test reminder use the Feishu API', async () => {
     const sentCards: string[] = []
+    let groupsGranted = false
     const fetchFn: FetchLike = async (input, init) => {
       const url = String(input)
       if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok', expire: 7200 })
       if (url.endsWith('/open-apis/bot/v3/info')) return jsonResp({ code: 0, bot: { activate_status: 2, app_name: 'Demo' } })
+      if (url.includes('/open-apis/im/v1/chats')) {
+        return groupsGranted
+          ? jsonResp({ code: 0, data: { has_more: false, items: [] } })
+          : jsonResp({ code: 99991672, msg: 'Access denied. One of the following scopes is required: [im:chat:readonly]' }, 400)
+      }
       if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
         sentCards.push(String(init?.body ?? ''))
         return jsonResp({ code: 0, data: { message_id: `om_${sentCards.length}` } })
@@ -586,6 +592,11 @@ describe('Feishu Notify worker', () => {
     assert.equal(state('credentials'), 'ok')
     assert.equal(state('bot'), 'ok')
     assert.equal(state('send'), 'todo')
+    assert.equal(state('groups'), 'fail')
+    assert.match(checked.onboarding.checks.find((c) => c.id === 'groups')?.detail ?? '', /add im:chat:readonly/)
+    groupsGranted = true
+    const rechecked = await activeWorker.request('onboarding.runChecks')
+    assert.equal(rechecked.onboarding.checks.find((c) => c.id === 'groups')?.state, 'ok')
 
     const verified = await activeWorker.request('onboarding.sendVerifyCard')
     assert.equal(verified.onboarding.record.verifySentAt, 1_700_000_000_000)

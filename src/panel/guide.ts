@@ -149,13 +149,16 @@ const CHECK_BADGE: Record<SetupCheck['state'], string> = {
   off: 'badge badge-neutral'
 }
 
-function renderCheckRow(check: SetupCheck): HTMLElement {
+function renderCheckRow(s: PluginStateSnapshot, check: SetupCheck): HTMLElement {
   const label = el(
     'div',
     { class: 'check-text' },
     el('div', { class: 'check-label' }, tx(`check.${check.id}.label`)),
     el('div', { class: 'muted' }, tx(`check.${check.id}.hint`)),
-    check.detail && check.state === 'fail' ? el('div', { class: 'field-error' }, check.detail) : null
+    check.detail && check.state === 'fail' ? el('div', { class: 'field-error' }, check.detail) : null,
+    check.id === 'groups' && check.state === 'fail'
+      ? el('div', { class: 'row' }, linkButton(tx('guide.checks.openAuth'), consoleUrl(s, 'auth')))
+      : null
   )
   const right = el(
     'div',
@@ -203,7 +206,7 @@ function renderChecks(s: PluginStateSnapshot): HTMLElement {
       )
     ),
     sent ? el('div', { class: 'banner' }, tx('guide.checks.cardHint')) : null,
-    el('ul', { class: 'check-list' }, ...checks.map(renderCheckRow)),
+    el('ul', { class: 'check-list' }, ...checks.map((c) => renderCheckRow(s, c))),
     el(
       'div',
       { class: 'row-between' },

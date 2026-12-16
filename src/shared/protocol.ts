@@ -135,6 +135,7 @@ export type SetupCheckId =
   | 'published'
   | 'longConnection'
   | 'send'
+  | 'groups'
   | 'callback'
   | 'messageEvent'
   | 'urgent'

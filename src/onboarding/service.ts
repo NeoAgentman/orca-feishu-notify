@@ -95,7 +95,11 @@ export class OnboardingService {
     await this.update((r) => setConfirmed(r, id as SetupCheckId, value === true))
   }
 
-  /** Runs the network probes: credentials (tenant token) and bot capability. */
+  /**
+   * Runs the network probes: credentials (tenant token), bot capability and the group list
+   * (im:chat:readonly). Other permissions are proven by the verification card and events, or,
+   * for urgent buzzes, cannot be checked without buzzing the person.
+   */
   async runChecks(): Promise<void> {
     const { creds } = await this.ctx.readCredentials()
     if (!creds) {
@@ -111,6 +115,12 @@ export class OnboardingService {
       return
     }
     this.probes.bot = await this.feishu.getBotInfo(creds)
+    const chats = await this.feishu.listChats(creds)
+    this.probes.groups = chats.ok
+      ? { ok: true }
+      : chats.missingScope
+        ? { ok: false, missingScope: true, error: this.ctx.t()('check.groups.missingScope') }
+        : { ok: false, error: chats.error }
   }
 
   async sendVerifyCard(): Promise<void> {

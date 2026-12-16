@@ -336,6 +336,10 @@ export const zh: Record<MessageKey, string> = {
   'check.longConnection.hint': '回复功能需要；它运行在 Orca 里，只在 Orca 打开时在线。',
   'check.send.label': '机器人能给你发消息',
   'check.send.hint': '验证卡片送达即可确认（im:message、im:message:send_as_bot）。',
+  'check.groups.label': '群列表权限 im:chat:readonly',
+  'check.groups.hint': '读取机器人所在的群列表来确认。只有「发到群（路由）」需要。',
+  'check.groups.missingScope':
+    '缺少该权限。请到开放平台 › 权限管理 添加 im:chat:readonly：免审，加完即生效（若仍失败，请发布一个新版本），然后重新运行检查。',
   'check.callback.label': '卡片回调 card.action.trigger',
   'check.callback.hint': '点卡片上的「验证」即可确认。回答按钮需要它。',
   'check.messageEvent.label': '消息事件 im.message.receive_v1',

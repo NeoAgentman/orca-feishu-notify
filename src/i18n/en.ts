@@ -227,6 +227,10 @@ export const en = {
   'check.longConnection.hint': 'Needed for replies; it runs inside Orca, so it is only up while Orca is open.',
   'check.send.label': 'The bot can message you',
   'check.send.hint': 'Detected when the verification card is delivered (im:message, im:message:send_as_bot).',
+  'check.groups.label': 'Group list permission im:chat:readonly',
+  'check.groups.hint': 'Detected by reading the bot\'s group list. Needed only for routes to groups.',
+  'check.groups.missingScope':
+    'Missing. In the Open Platform, open Permissions & Scopes and add im:chat:readonly. It needs no admin review and takes effect once added (if it still fails, publish a new version), then run the checks again.',
   'check.callback.label': 'Card callback card.action.trigger',
   'check.callback.hint': 'Detected when you tap "Verify" on the card. Needed for answer buttons.',
   'check.messageEvent.label': 'Message event im.message.receive_v1',

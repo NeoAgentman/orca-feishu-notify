@@ -81,6 +81,8 @@ export function setConfirmed(record: OnboardingRecord, id: SetupCheckId, value: 
 export type ProbeResults = {
   credentials?: { ok: boolean; error?: string }
   bot?: { ok: boolean; appName?: string; error?: string }
+  /** Group list read (needs im:chat:readonly). `missingScope` when that permission is missing. */
+  groups?: { ok: boolean; missingScope?: boolean; error?: string }
 }
 
 /**
@@ -127,6 +129,12 @@ export function computeChecks(input: {
       ? { id: 'send', state: 'fail', auto: true, detail: record.verifyError }
       : { id: 'send', state: 'todo', auto: true }
 
+  const groups: SetupCheck = probes.groups
+    ? probes.groups.ok
+      ? { id: 'groups', state: 'ok', auto: true }
+      : { id: 'groups', state: 'fail', auto: true, ...(probes.groups.error ? { detail: probes.groups.error } : {}) }
+    : { id: 'groups', state: 'todo', auto: true }
+
   // A delivered message proves the app version with the bot is published and available to you.
   const published: SetupCheck = record.verifySentAt
     ? { id: 'published', state: 'ok', auto: true }
@@ -138,6 +146,7 @@ export function computeChecks(input: {
     published,
     longConnection,
     send,
+    groups,
     manual('callback', record.callbackVerifiedAt),
     manual('messageEvent', record.messageVerifiedAt),
     manual('urgent')

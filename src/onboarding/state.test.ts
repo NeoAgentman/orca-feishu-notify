@@ -48,6 +48,7 @@ describe('onboarding state', () => {
       published: 'todo',
       longConnection: 'todo',
       send: 'todo',
+      groups: 'todo',
       callback: 'todo',
       messageEvent: 'todo',
       urgent: 'confirmed'
@@ -55,7 +56,7 @@ describe('onboarding state', () => {
 
     const after = computeChecks({
       record: { ...record, verifySentAt: 1, callbackVerifiedAt: 2, messageVerifiedAt: 3 },
-      probes: { credentials: { ok: true }, bot: { ok: false, error: 'bot off' } },
+      probes: { credentials: { ok: true }, bot: { ok: false, error: 'bot off' }, groups: { ok: false, missingScope: true, error: 'add it' } },
       configured: true,
       replyEnabled: true,
       ws: ws('connected')
@@ -66,11 +67,13 @@ describe('onboarding state', () => {
       published: 'ok',
       longConnection: 'ok',
       send: 'ok',
+      groups: 'fail',
       callback: 'ok',
       messageEvent: 'ok',
       urgent: 'confirmed'
     })
     assert.equal(after.find((c) => c.id === 'bot')?.detail, 'bot off')
+    assert.equal(after.find((c) => c.id === 'groups')?.detail, 'add it')
 
     const replyOff = computeChecks({ record, probes: {}, configured: true, replyEnabled: false, ws: ws('disabled') })
     assert.equal(replyOff.find((c) => c.id === 'longConnection')?.state, 'off')

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- The setup guide's Checks step also checks the group list permission `im:chat:readonly` for existing apps. When it is missing, the check says where to add it and links to the app's Permissions page.
 - The READMEs list every permission, event and callback the Feishu app needs, what each is for and how the setup guide checks it. A test keeps these lists in step with what the QR registration requests.
 
 ## [0.4.0] - 2026-12-16
