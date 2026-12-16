@@ -6,7 +6,8 @@ export const REQUIRED_TENANT_SCOPES = [
   'im:message.p2p_msg:readonly',
   'im:message.urgent',
   'im:message.urgent:sms',
-  'im:message.urgent:phone'
+  'im:message.urgent:phone',
+  'im:chat:readonly'
 ] as const
 
 export const REQUIRED_TENANT_EVENTS = ['im.message.receive_v1'] as const

@@ -134,4 +134,91 @@ describe('FeishuClient', () => {
     assert.match(res.error ?? '', /urgent_phone failed.*230025/)
     assert.equal(phoneAttempts, 1)
   })
+
+  test('lists group chats across pages until has_more is false', async () => {
+    const urls: string[] = []
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 't-chats', expire: 7200 })
+      }
+      if (url.includes('/open-apis/im/v1/chats')) {
+        urls.push(url)
+        if (!url.includes('page_token=')) {
+          return jsonResp({
+            code: 0,
+            data: {
+              has_more: true,
+              page_token: 'pt_demo_2',
+              items: [
+                { chat_id: 'oc_demo_a', name: 'Alpha', avatar: 'https://example.com/a.png' },
+                { chat_id: '', name: 'Broken' }
+              ]
+            }
+          })
+        }
+        return jsonResp({
+          code: 0,
+          data: { has_more: false, items: [{ chat_id: 'oc_demo_b', name: 'Beta' }, { chat_id: 'oc_demo_a', name: 'Alpha' }] }
+        })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    const res = await new FeishuClient({ fetchFn }).listChats(CREDS)
+    assert.deepEqual(res, {
+      ok: true,
+      chats: [
+        { chatId: 'oc_demo_a', name: 'Alpha', avatar: 'https://example.com/a.png' },
+        { chatId: 'oc_demo_b', name: 'Beta' }
+      ]
+    })
+    assert.equal(urls.length, 2)
+    assert.ok(urls[0].startsWith('https://open.feishu.cn/open-apis/im/v1/chats?page_size=100'))
+    assert.ok(urls[1].includes('page_token=pt_demo_2'))
+  })
+
+  test('stops paging when Feishu repeats a page_token', async () => {
+    let pages = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 't', expire: 7200 })
+      pages++
+      return jsonResp({ code: 0, data: { has_more: true, page_token: 'pt_same', items: [] } })
+    }
+    const res = await new FeishuClient({ fetchFn }).listChats(CREDS)
+    assert.equal(res.ok, true)
+    assert.equal(pages, 2)
+  })
+
+  test('reports a missing im:chat:readonly scope without throwing', async () => {
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 't', expire: 7200 })
+      return jsonResp(
+        {
+          code: 99991672,
+          msg: 'Access denied. One of the following scopes is required: [im:chat:readonly, im:chat]'
+        },
+        400
+      )
+    }
+    const res = await new FeishuClient({ fetchFn }).listChats(CREDS)
+    assert.equal(res.ok, false)
+    if (res.ok) return
+    assert.equal(res.missingScope, true)
+    assert.match(res.error, /im:chat:readonly/)
+  })
+
+  test('reports other chat list errors as not a scope problem', async () => {
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 't', expire: 7200 })
+      return jsonResp({ code: 232025, msg: 'bot ability not activated' })
+    }
+    const res = await new FeishuClient({ fetchFn }).listChats(CREDS)
+    assert.equal(res.ok, false)
+    if (res.ok) return
+    assert.equal(res.missingScope, false)
+    assert.match(res.error, /232025/)
+  })
 })

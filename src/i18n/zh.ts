@@ -170,6 +170,9 @@ export const zh: Record<MessageKey, string> = {
   'client.botInactive': '机器人尚未启用（状态 {status}）。请开启机器人能力并发布版本。',
   'client.urgentFailedCode': '卡片已发送，但 {endpoint} 失败（code {code}）：{msg}',
   'client.urgentFailed': '卡片已发送，但 {endpoint} 失败：{msg}',
+  'client.chatsMissingScope': '应用读不到群列表：请在开放平台添加 im:chat:readonly 权限，并发布新版本。',
+  'client.chatsFailedCode': '读取群列表失败（code {code}）：{msg}',
+  'client.chatsFailed': '读取群列表失败：{msg}',
   'client.fromNote': '来自：{from}',
   'client.openLink': '打开链接',
   'client.noDetails': '（无详细内容）',
@@ -266,6 +269,7 @@ export const zh: Record<MessageKey, string> = {
   'scope.im:message.urgent': '应用内加急',
   'scope.im:message.urgent:sms': '短信加急',
   'scope.im:message.urgent:phone': '电话加急',
+  'scope.im:chat:readonly': '读取机器人所在的群列表（用于路由）',
 
   'guide.checks.title': '检查权限与事件',
   'guide.checks.desc': '插件能自己检测的会自动检测。少数几项只能在飞书开放平台里看到：打开页面确认后打勾即可。',

@@ -19,6 +19,13 @@ export type ReminderPayload = {
   from?: string
 }
 
+/** A group chat the bot is in, as listed by GET /open-apis/im/v1/chats. */
+export type FeishuChatSummary = {
+  chatId: string
+  name: string
+  avatar?: string
+}
+
 export type OrcaBotSummary = {
   id: string
   name: string

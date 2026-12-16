@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- The app now asks for the `im:chat:readonly` permission, which lets the plugin list the group chats its bot is in. Apps created by QR code get it automatically; the setup guide's manual permission list includes it. Existing apps need it added by hand (see the README).
+
 ## [0.3.1] - 2026-12-16
 
 ### Fixed

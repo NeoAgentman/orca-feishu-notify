@@ -196,6 +196,7 @@ export const en = {
   'scope.im:message.urgent': 'in-app urgent buzz',
   'scope.im:message.urgent:sms': 'SMS urgent buzz',
   'scope.im:message.urgent:phone': 'phone-call urgent buzz',
+  'scope.im:chat:readonly': 'list the group chats the bot is in (for routes)',
 
   // Step 3: checks
   'guide.checks.title': 'Check permissions and events',
@@ -351,6 +352,10 @@ export const en = {
   'client.botInactive': 'The bot is not active yet (status {status}). Enable the bot capability and publish a version.',
   'client.urgentFailedCode': 'Card sent, but {endpoint} failed (code {code}): {msg}',
   'client.urgentFailed': 'Card sent, but {endpoint} failed: {msg}',
+  'client.chatsMissingScope':
+    'The app cannot read its group list: add the im:chat:readonly permission in the Open Platform, then publish a new version.',
+  'client.chatsFailedCode': 'Failed to list group chats (code {code}): {msg}',
+  'client.chatsFailed': 'Failed to list group chats: {msg}',
   'client.fromNote': 'From: {from}',
   'client.openLink': 'Open Link',
   'client.noDetails': '(No details)',

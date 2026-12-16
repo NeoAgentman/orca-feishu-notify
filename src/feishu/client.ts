@@ -1,5 +1,6 @@
-// Feishu / Lark Open API client for sending reminder cards and urgent/phone buzzes.
-import type { FeishuDomain, ReminderLevel, ReminderPayload } from '../shared/protocol'
+// Feishu / Lark Open API client for sending reminder cards and urgent/phone buzzes, and for
+// listing the group chats the bot is in.
+import type { FeishuChatSummary, FeishuDomain, ReminderLevel, ReminderPayload } from '../shared/protocol'
 import type { FetchLike } from './qr-auth'
 import { defaultTranslate, type Translate } from '../i18n'
 
@@ -20,6 +21,16 @@ export interface SendReminderResult {
   messageId?: string
   error?: string
 }
+
+export type ListChatsResult =
+  | { ok: true; chats: FeishuChatSummary[] }
+  /** `missingScope`: the app lacks `im:chat:readonly` (or another chat read scope). */
+  | { ok: false; missingScope: boolean; error: string }
+
+/** Feishu's generic "Access denied. One of the following scopes is required" code. */
+const MISSING_SCOPE_CODE = 99991672
+/** Stops paging after this many pages even if Feishu keeps returning has_more. */
+const MAX_CHAT_PAGES = 50
 
 interface CachedToken {
   cacheKey: string
@@ -248,6 +259,68 @@ export class FeishuClient {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+  }
+
+  /**
+   * Lists the group chats the bot is a member of (GET /open-apis/im/v1/chats), following
+   * `page_token` until `has_more` is false. Needs `im:chat:readonly`; a missing scope is reported
+   * as `missingScope` instead of throwing.
+   */
+  async listChats(creds: FeishuCredentials): Promise<ListChatsResult> {
+    const t = this.t()
+    let token: string
+    try {
+      token = await this.getTenantAccessToken(creds)
+    } catch (err) {
+      return { ok: false, missingScope: false, error: err instanceof Error ? err.message : String(err) }
+    }
+    const baseUrl = OPEN_API_BASE_URLS[creds.domain]
+    const chats: FeishuChatSummary[] = []
+    const seenTokens = new Set<string>()
+    let pageToken = ''
+    try {
+      for (let page = 0; page < MAX_CHAT_PAGES; page++) {
+        const query = new URLSearchParams({ page_size: '100' })
+        if (pageToken) query.set('page_token', pageToken)
+        const resp = await this.fetchFn(`${baseUrl}/open-apis/im/v1/chats?${query.toString()}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` }
+        })
+        const data = await parseJsonResponse(resp, 'list chats')
+        const code = typeof data.code === 'number' ? data.code : -1
+        if (code !== 0) {
+          const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
+          const missingScope = code === MISSING_SCOPE_CODE || /im:chat/.test(msg)
+          return {
+            ok: false,
+            missingScope,
+            error: missingScope ? t('client.chatsMissingScope') : t('client.chatsFailedCode', { code, msg })
+          }
+        }
+        const inner = data.data && typeof data.data === 'object' ? (data.data as Record<string, unknown>) : {}
+        const items = Array.isArray(inner.items) ? inner.items : []
+        for (const item of items) {
+          if (!item || typeof item !== 'object') continue
+          const c = item as Record<string, unknown>
+          const chatId = typeof c.chat_id === 'string' ? c.chat_id.trim() : ''
+          if (!chatId || chats.some((x) => x.chatId === chatId)) continue
+          const name = typeof c.name === 'string' ? c.name.trim() : ''
+          const avatar = typeof c.avatar === 'string' && isValidHttpUrl(c.avatar) ? c.avatar : ''
+          chats.push({ chatId, name, ...(avatar ? { avatar } : {}) })
+        }
+        const next = typeof inner.page_token === 'string' ? inner.page_token : ''
+        if (inner.has_more !== true || !next || seenTokens.has(next)) break
+        seenTokens.add(next)
+        pageToken = next
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        missingScope: false,
+        error: t('client.chatsFailed', { msg: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    return { ok: true, chats }
   }
 
   async updateCard(
