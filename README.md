@@ -105,6 +105,7 @@ Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`)
 - **Write atomically.** Write the file under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still cannot be parsed after about 10 seconds are moved to `failed/`.
 - **Archives.** Processed files move to `sent/` or `failed/`; a failed file gets a `.error.json` file next to it that explains the error. Archives older than the retention setting are deleted. Unsent files at the top level are never deleted.
 - **Orca closed?** Reminders wait in the outbox and are sent when Orca starts.
+- **Route list.** The plugin keeps `.routes.json` in the outbox folder up to date with your route names and group names (no group ids) for `notify.ts --list-routes`. Files starting with `.` are never sent.
 
 ### CLI
 

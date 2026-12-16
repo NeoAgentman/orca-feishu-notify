@@ -105,6 +105,7 @@ orca plugin install NeoAgentman/orca-feishu-notify
 - **原子写入**：先写成以 `.` 开头（或不以 `.json` 结尾）的临时文件，再在同一目录内改名为唯一的 `*.json`。约 10 秒后仍无法解析的文件会移入 `failed/`。
 - **归档**：处理过的文件移入 `sent/` 或 `failed/`，失败的文件旁边会有一个说明原因的 `.error.json`。超过保留天数的归档会被删除，发件箱顶层未发出的文件绝不删除。
 - **Orca 没开？** 提醒会留在发件箱里，Orca 启动后补发。
+- **路由清单**：插件会把路由名和群名（不含群 ID）写到发件箱里的 `.routes.json`，供 `notify.ts --list-routes` 读取。以 `.` 开头的文件永远不会被发送。
 
 ### 命令行
 

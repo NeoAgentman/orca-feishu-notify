@@ -21,6 +21,7 @@ import { NeedsYouReplyHandler } from './needs-you/reply-handler'
 import { OnboardingService } from './onboarding/service'
 import { defaultSkillPaths, type SkillPaths } from './onboarding/skill-install'
 import { OutboxService } from './outbox/service'
+import { buildRouteIndex, writeRouteIndex } from './outbox/route-index'
 import type { WatchFn } from './outbox/watcher'
 import {
   SECRET_KEYS,
@@ -54,6 +55,8 @@ export type WorkerTestOverrides = {
   renderQr?: (url: string) => string
   /** Run the Feishu long connection even when timers are disabled (screenshot demo). */
   startLongConnection?: boolean
+  /** Write the route index (`<outbox>/.routes.json`) even when timers are disabled. */
+  publishRouteIndex?: boolean
   /** Where the skill installer looks for bot homes and the plugin folder. */
   skillPaths?: Partial<SkillPaths>
 }
@@ -148,6 +151,27 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
+  /**
+   * Mirrors route names and group names (no chat ids) to `<outbox>/.routes.json` for
+   * `notify.ts --list-routes`. Off in tests unless asked for, so tests never touch the home folder.
+   */
+  const routeIndexEnabled = !disableTimers || overrides.publishRouteIndex === true
+  // Writes run one at a time, each reading the routes afresh, so an older write never lands last.
+  let routeIndexChain: Promise<void> = Promise.resolve()
+  function publishRoutes(): Promise<void> {
+    if (!routeIndexEnabled) return Promise.resolve()
+    routeIndexChain = routeIndexChain.then(async () => {
+      if (disposed) return
+      try {
+        const [{ outboxDir }, raw] = await Promise.all([ctx.readSettings(), orca.storage.get(STORAGE_KEYS.routes)])
+        await writeRouteIndex(outboxDir, buildRouteIndex(parseRoutes(raw), nowFn()))
+      } catch (err) {
+        log(`[routes] Cannot write the route list for the CLI: ${errorMessage(err)}`)
+      }
+    })
+    return routeIndexChain
+  }
+
   /** Reloads the bot's group chats for the routes card and refreshes stored group names. */
   async function refreshChats(): Promise<void> {
     const { creds } = await ctx.readCredentials()
@@ -164,7 +188,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     chatList = { chats: res.chats, loadedAt: nowFn() }
     const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
     const refreshed = refreshRouteChatNames(routes, res.chats)
-    if (JSON.stringify(refreshed) !== JSON.stringify(routes)) await orca.storage.set(STORAGE_KEYS.routes, refreshed)
+    if (JSON.stringify(refreshed) !== JSON.stringify(routes)) {
+      await orca.storage.set(STORAGE_KEYS.routes, refreshed)
+      await publishRoutes()
+    }
   }
 
   const feishu = new FeishuClient({ fetchFn: overrides.fetchFn, nowFn, getTranslate: ctx.t })
@@ -318,6 +345,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     refreshTimers,
     refreshAvailableBots,
     refreshChats,
+    publishRoutes,
     syncWsConnection,
     stopWs: () => {
       activeWsKey = ''
@@ -329,6 +357,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   void refreshLang()
   void outbox.applySettings()
+  void publishRoutes()
 
   // Fires for edits on Orca's Settings page as well as our own writes; applySettings only acts on
   // values that differ from what was last applied, so the sidebar's save is not repeated.
@@ -338,6 +367,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       syncWsConnection(false),
       outbox.syncWatch(),
       refreshLang(),
+      publishRoutes(),
       outbox.isSaving ? undefined : outbox.applySettings()
     ]).then(() => ctx.broadcast())
   })

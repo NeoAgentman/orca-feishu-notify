@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, describe, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -796,6 +796,33 @@ describe('Feishu Notify worker', () => {
     assert.match(logs, /route steam/)
     assert.ok(!logs.includes('secret body'))
     assert.ok(!logs.includes('oc_demo_steam'))
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('mirrors route names and group names (no chat ids) into the outbox for the CLI', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-route-index-'))
+    tempDirs.push(outboxDir)
+    setWorkerTestOverrides({ disableTimers: true, publishRouteIndex: true, nowFn: () => 1_700_000_000_000 })
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_ri', [SECRET_KEYS.appSecret]: 'sec_ri' },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_me' } },
+      settings: { outboxDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    const readIndex = async () => JSON.parse(await readFile(join(outboxDir, '.routes.json'), 'utf8')) as {
+      routes: { name: string; group: string }[]
+    }
+
+    await activeWorker.request('routes.save', { name: 'steam', chatId: 'oc_demo_steam', chatName: 'Steam group' })
+    assert.deepEqual((await readIndex()).routes, [{ name: 'steam', group: 'Steam group' }])
+    assert.ok(!(await readFile(join(outboxDir, '.routes.json'), 'utf8')).includes('oc_demo_steam'))
+
+    // The scan ignores the index file: nothing is sent or archived.
+    const scan = await activeWorker.request('outbox.scanNow')
+    assert.equal(scan.processed, 0)
+
+    await activeWorker.request('routes.delete', { name: 'steam' })
+    assert.deepEqual((await readIndex()).routes, [])
     assert.deepEqual(activeWorker.refusals, [])
   })
 })

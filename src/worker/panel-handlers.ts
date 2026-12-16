@@ -34,6 +34,8 @@ export type WorkerServices = {
   refreshTimers: () => Promise<void>
   refreshAvailableBots: () => Promise<void>
   refreshChats: () => Promise<void>
+  /** Rewrites `<outbox>/.routes.json` for `notify.ts --list-routes`. */
+  publishRoutes: () => Promise<void>
   syncWsConnection: (forceRestart?: boolean) => Promise<void>
   stopWs: () => void
 }
@@ -164,12 +166,14 @@ export function registerPanelHandlers(s: WorkerServices): void {
     }
     const chatName = trimmed(input?.chatName).slice(0, 200)
     await orca.storage.set(STORAGE_KEYS.routes, upsertRoute(routes, { name, chatId, chatName }))
+    await s.publishRoutes()
     return ctx.broadcast()
   })
 
   handle('routes.delete', async (input) => {
     const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
     await orca.storage.set(STORAGE_KEYS.routes, removeRoute(routes, trimmed(input?.name)))
+    await s.publishRoutes()
     return ctx.broadcast()
   })
 
