@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-16
+
 ### Added
 
 - On every start the plugin copies `bin/notify.ts` to a fixed folder, `~/.feishu-notify/bin/` (`%USERPROFILE%\.feishu-notify\bin\` on Windows), together with a `package.json` that lets Node run it on its own. Unlike the plugin's own folder, this path stays the same across plugin updates.
@@ -100,7 +102,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0...v0.3.1

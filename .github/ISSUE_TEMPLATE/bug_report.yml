@@ -41,7 +41,7 @@ body:
     attributes:
       label: Plugin version
       description: Shown in `orca-plugin.json` or Orca's plugin list.
-      placeholder: 0.4.1
+      placeholder: 0.4.2
     validations:
       required: true
   - type: input
