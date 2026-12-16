@@ -53,7 +53,7 @@ src/needs-you/           Orca CLI wrapper, Needs you cards, poller, reply handli
 src/onboarding/          First-run guide state, setup checks, skill installer
 src/panel/               HTML panel (Records, Settings, setup guide)
 src/i18n/                English and Chinese strings
-src/shared/              Types shared by worker and panel, version, Feishu scope lists
+src/shared/              Types shared by worker and panel, version, Feishu scope lists, route helpers
 src/store/               Plugin storage helpers
 skills/feishu-notify/    Agent skill installed into Orca bots
 scripts/                 Repo checks and the screenshot harness

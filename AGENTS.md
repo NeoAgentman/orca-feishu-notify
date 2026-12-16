@@ -40,7 +40,7 @@ src/needs-you/           Orca CLI wrapper, Needs you cards, poller, reply handli
 src/onboarding/          First-run guide state, setup checks (verifier), skill installer
 src/panel/               HTML panel: Records, Settings, setup guide, panel <-> worker requests
 src/i18n/                English (en.ts) and Chinese (zh.ts) message tables
-src/shared/              Types shared by worker and panel (protocol.ts), version.ts, Feishu scope lists
+src/shared/              Types shared by worker and panel (protocol.ts), version.ts, Feishu scope lists, route helpers (routes.ts)
 src/store/               Plugin storage helpers: history, reply history, card map, dedupe, storage/secret keys
 skills/feishu-notify/    Agent skill (SKILL.md, rules.template.md) the guide installs into Orca bots
 scripts/check-repo.mjs   Repo checks that need neither Orca nor network (run in CI)
