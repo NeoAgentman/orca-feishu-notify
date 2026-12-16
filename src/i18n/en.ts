@@ -341,7 +341,8 @@ export const en = {
   'routes.desc': 'Agents send a reminder to a group with --to <route>. Without --to, reminders come to your direct chat. Needs you cards always stay in your direct chat. Group ids are kept only in this plugin\'s local storage.',
   'routes.refresh': 'Refresh group list',
   'routes.openPermissions': 'Permissions ↗',
-  'routes.missingScope': 'The app cannot read its group list. In the Feishu Open Platform, add the im:chat:readonly permission, publish a new version, then press Refresh group list. Reminders already routed still send.',
+  'routes.missingScope':
+    'The app cannot read its group list. In the Feishu Open Platform, open Permissions & Scopes and add im:chat:readonly. It needs no admin review and takes effect once added (if it still fails, publish a new version). Then press Refresh group list. Reminders already routed still send.',
   'routes.loaded': '{n} groups with the bot (loaded {time}). To add a group, add the bot to it in Feishu (group settings → Bots), then refresh.',
   'routes.noGroups': 'The bot is in no groups yet. Add it to a group in Feishu (group settings → Bots), then refresh.',
   'routes.empty': 'No routes yet.',
@@ -408,7 +409,7 @@ export const en = {
   'client.urgentFailed': 'Card sent, but {endpoint} failed: {msg}',
   'client.urgentNotInChat': 'Card sent, but {endpoint} skipped you: you are not in that chat.',
   'client.chatsMissingScope':
-    'The app cannot read its group list: add the im:chat:readonly permission in the Open Platform, then publish a new version.',
+    'The app cannot read its group list: add the im:chat:readonly permission in the Open Platform (Permissions & Scopes). It needs no admin review and takes effect once added; if it still fails, publish a new version.',
   'client.chatsFailedCode': 'Failed to list group chats (code {code}): {msg}',
   'client.chatsFailed': 'Failed to list group chats: {msg}',
   'client.fromNote': 'From: {from}',

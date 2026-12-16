@@ -137,7 +137,7 @@ On macOS and Linux you can also run `./bin/notify.ts` directly. Windows has no s
 A route is a short name, such as `steam` or `ci-2`, for one Feishu group the bot is in. Reminders sent with `--to <route>` (or `"to"` in the JSON file) go to that group; reminders without it still come to your direct chat.
 
 1. In Feishu, add the bot to the group (group settings → **Bots** → add the app).
-2. The app needs the `im:chat:readonly` permission to list its groups. Apps created by QR code since this version have it. For an older app, add it in the Open Platform (**Permissions & Scopes**) and **publish a new version**; until then the Routes card shows a hint instead of the group list.
+2. The app needs the `im:chat:readonly` permission to list its groups. Apps created by QR code since 0.4.0 have it. For an older app, add it in the Open Platform (**Permissions & Scopes**); it needs no admin review and takes effect once added (if it still fails, publish a new version). Until then the Routes card shows a hint instead of the group list.
 3. In the panel, open **Settings → Routes to groups**, press **Refresh group list**, type a route name, pick the group and press **Add route**. **Send test** posts a test reminder through the route.
 4. Send: `node bin/notify.ts --to steam --title "Build finished" --body "..."`. `node bin/notify.ts --list-routes` shows which routes exist.
 
@@ -244,7 +244,7 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 | Buttons on Needs you cards do nothing | The long connection must be connected (shown as "WS: Connected" in Records). Check that **Reply to Needs you from Feishu** is on and the bot is selected under Watched Bots |
 | No replies while Orca is closed | Expected. The long connection runs inside Orca, so clicks and replies are only received while Orca is open |
 | Urgent or phone buzz fails | Grant `im:message.urgent`, `im:message.urgent:sms` and `im:message.urgent:phone`, and publish a new version. Urgent buzzes use your organization's quota |
-| The Routes card says the app cannot read its group list | Add the `im:chat:readonly` permission in the Open Platform, **publish a new version**, then press **Refresh group list** |
+| The Routes card says the app cannot read its group list | Add the `im:chat:readonly` permission in the Open Platform (no admin review; takes effect once added, otherwise publish a new version), then press **Refresh group list** |
 | A group is missing from the list | Add the bot to that group in Feishu (group settings → Bots), then refresh. The list only shows groups the bot is in |
 | A routed reminder came to my direct chat | The card's note says why: the route does not exist, or the group could not be reached (bot removed, group dissolved) |
 | A reminder file ended up in `failed/` | Read the `.error.json` file next to it |
