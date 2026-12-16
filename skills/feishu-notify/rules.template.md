@@ -33,6 +33,15 @@ My own cases / 我自己的情况:
 
 - (none yet / 暂无)
 
+## Routes to groups / 发到群（路由）
+
+Routes are set up in the plugin panel (Settings → Routes to groups). Without `--to`, reminders come to me directly.
+路由在插件面板「设置 → 路由（发到群）」里创建。不带 `--to` 时私信给我。
+
+| Situation / 情况 | `--to` |
+|---|---|
+| (none yet / 暂无) | |
+
 ## Phone urgent / 电话加急
 
 - Enabled / 是否启用: no / 否

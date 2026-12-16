@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- The README, the agent skill and its rules template describe `--to`, routes and the `im:chat:readonly` permission. Reinstall the skill from the setup guide to get the new instructions.
 - A **Routes to groups** card in Settings: refresh the bot's group list, add a route by picking a group, send a test reminder through a route, or delete it. When the app lacks `im:chat:readonly`, the card says how to add it instead of failing.
 - The Records tab shows where each reminder went: direct chat, a route's group, or a route that fell back to the direct chat (with the reason).
 - `bin/notify.ts --to <route>` writes the route into the reminder file.

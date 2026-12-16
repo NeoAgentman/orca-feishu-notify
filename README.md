@@ -15,6 +15,7 @@ Get important reminders from [Orca](https://github.com/stablyai/orca) on Feishu 
 - **Three reminder levels**: a plain card, an in-app urgent buzz, or a phone-call buzz for real emergencies.
 - **Needs you on Feishu.** New Needs you items from the Orca bots you pick arrive as cards. Answer with a tap on an option button or by quoting the card with your own text; the answer is written back to Orca and the card turns into "✅ Replied".
 - **Outbox folder.** Scripts and agents send a reminder by writing a small JSON file. Delivery is almost immediate, with 24-hour de-duplication, and archives are cleaned up automatically.
+- **Routes to group chats.** Name a Feishu group once (for example `steam`) and send to it with `--to steam`. Without `--to`, reminders come to you directly.
 - **CLI** (`bin/notify.ts`) and an **agent skill** that teaches Orca bots when and how to remind you.
 - **Guided setup.** Create the Feishu app by scanning a QR code, let the plugin check permissions and events, send a test reminder, and install the agent skill with one click.
 - **Private by design.** Secrets stay in Orca's encrypted storage, and only your own Feishu account can answer.
@@ -98,6 +99,7 @@ Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`)
 | `url` | no | `http(s)://` link shown as a button |
 | `dedupeKey` | no | Reminders with the same key are sent at most once per 24 hours |
 | `from` | no | Sender label shown on the card |
+| `to` | no | Route name: send to that route's group instead of your direct chat (see [Routes to group chats](#routes-to-group-chats)) |
 
 - **Write atomically.** Write the file under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still cannot be parsed after about 10 seconds are moved to `failed/`.
 - **Archives.** Processed files move to `sent/` or `failed/`; a failed file gets a `.error.json` file next to it that explains the error. Archives older than the retention setting are deleted. Unsent files at the top level are never deleted.
@@ -122,9 +124,24 @@ node bin/notify.ts \
 | `--url <https://...>` | Optional link button |
 | `--dedupe-key <key>` | Optional 24-hour de-duplication key |
 | `--from <name>` | Optional sender label |
+| `--to <route>` | Optional route name (lower-case letters, digits and hyphens): send to that route's group |
 | `--outbox <dir>` | Outbox folder (default `$FEISHU_NOTIFY_OUTBOX` or `~/.feishu-notify/outbox`) |
 
 On macOS and Linux you can also run `./bin/notify.ts` directly. Windows has no shebang support, so use `node bin/notify.ts`.
+
+### Routes to group chats
+
+A route is a short name, such as `steam` or `ci-2`, for one Feishu group the bot is in. Reminders sent with `--to <route>` (or `"to"` in the JSON file) go to that group; reminders without it still come to your direct chat.
+
+1. In Feishu, add the bot to the group (group settings → **Bots** → add the app).
+2. The app needs the `im:chat:readonly` permission to list its groups. Apps created by QR code since this version have it. For an older app, add it in the Open Platform (**Permissions & Scopes**) and **publish a new version**; until then the Routes card shows a hint instead of the group list.
+3. In the panel, open **Settings → Routes to groups**, press **Refresh group list**, type a route name, pick the group and press **Add route**. **Send test** posts a test reminder through the route.
+4. Send: `node bin/notify.ts --to steam --title "Build finished" --body "..."`.
+
+- **Fallback.** If the route does not exist, or the group cannot be reached (for example the bot was removed), the reminder comes to your direct chat with a note naming the route and the reason, and Records shows it as a fallback.
+- **Urgent and phone.** The buzz always goes only to you, on the group message. Feishu can buzz you there only if you are in the group and the group lets the bot buzz (group settings: everyone may send urgent messages, or the bot is an admin). Otherwise the plugin sends you a direct copy that carries the buzz.
+- **Needs you cards are never sent to groups.**
+- Group ids are kept only in the plugin's local storage, and logs name the route, never the group id.
 
 ### Needs you
 
@@ -164,6 +181,7 @@ These are set only in the panel:
 | App ID, App Secret | Guide step 2 or Settings → App Setup. Stored in Orca's encrypted storage |
 | Region (Feishu or Lark) and recipient `open_id` | Captured by the QR flow, or entered in Manual Setup |
 | Watched bots | Settings → Watched Bots (from `orca bot list`) |
+| Routes (route name → group) | Settings → Routes to groups. Stored locally (`feishu.routes`) |
 
 ## How it works
 
@@ -203,13 +221,16 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 | Buttons on Needs you cards do nothing | The long connection must be connected (shown as "WS: Connected" in Records). Check that **Reply to Needs you from Feishu** is on and the bot is selected under Watched Bots |
 | No replies while Orca is closed | Expected. The long connection runs inside Orca, so clicks and replies are only received while Orca is open |
 | Urgent or phone buzz fails | Grant `im:message.urgent`, `im:message.urgent:sms` and `im:message.urgent:phone`, and publish a new version. Urgent buzzes use your organization's quota |
+| The Routes card says the app cannot read its group list | Add the `im:chat:readonly` permission in the Open Platform, **publish a new version**, then press **Refresh group list** |
+| A group is missing from the list | Add the bot to that group in Feishu (group settings → Bots), then refresh. The list only shows groups the bot is in |
+| A routed reminder came to my direct chat | The card's note says why: the route does not exist, or the group could not be reached (bot removed, group dissolved) |
 | A reminder file ended up in `failed/` | Read the `.error.json` file next to it |
 
 ## Limitations
 
 - **Orca must be running** to send reminders and to receive answers. Reminders written while Orca is closed are sent later; button clicks made while it is closed are lost.
 - **Plain messages are ignored.** Only answers to Needs you cards (buttons or quoted replies) are accepted. Anything else is dropped silently.
-- **One recipient**: the owner who created or configured the app.
+- **One recipient**: the owner who created or configured the app. Routes post to groups, but buzzes and Needs you cards only ever go to the owner.
 - **Urgent permissions cannot be detected automatically.** Checking them would mean sending a real buzz, so you confirm them by hand in the guide.
 - **One-click skill install** relies on Orca's bot home layout (`~/.orca/bots/<bot>/bot.json`). If a bot's home cannot be found, the guide shows manual steps instead.
 - The panel shows the last 20 deliveries and the last 10 replies.

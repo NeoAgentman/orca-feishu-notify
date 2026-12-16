@@ -27,6 +27,8 @@ Before every reminder, read the user's rules file **`~/.feishu-notify/rules.md`*
    哪些情况发、各用什么级别：展示模板里的默认建议表，逐项确认或修改，也可以加自己的情况。
 3. Whether to enable **phone urgent** at all, and for what. It places a real phone call, so confirm it separately.
    电话加急要不要启用、用在什么情况（会真的打电话，单独确认）。
+4. Whether some reminders should go to a Feishu group instead, and which route name (`--to`) to use for which situations. Routes are created in the plugin panel (Settings → Routes to groups); skip this if the user has none.
+   有没有要发到飞书群的提醒、什么情况用哪个路由名（`--to`）。路由在插件面板「设置 → 路由（发到群）」里创建；用户没有就跳过。
 
 Then show the user the full `rules.md`, and continue the original work. Decide again under the new rules whether the reminder you were about to send should go out.
 写好后给用户看一遍 `rules.md`，再继续原来的事；刚才那条提醒按新规则决定是否补发。
@@ -41,6 +43,7 @@ node <plugin-dir>/bin/notify.ts \
   --title '<one line: what happened>' \
   --body '<key points, **Markdown** supported>' \
   [--from '<task or agent name>'] \
+  [--to '<route>'] \
   [--dedupe-key '<task>-<date>-<kind>'] \
   [--url '<https://link shown as a button>'] \
   [--outbox '<outbox dir>']
@@ -51,6 +54,8 @@ node <plugin-dir>/bin/notify.ts \
 - Reminders with the same `--dedupe-key` are sent at most once per 24 hours, so reruns do not spam the user.
 - Prefer single quotes around values in POSIX shells.
 - No need to confirm delivery; results appear in the plugin panel's **Records** tab.
+- `--to <route>` sends to a Feishu group the user set up as a route in the plugin (Settings → Routes to groups). Use only route names listed in `rules.md`; never invent one. Without `--to`, the reminder goes to the user directly. An unknown route falls back to the user's direct chat with a note. Urgent and phone buzzes still reach only the user.
+  `--to <路由名>` 发到用户在插件里设置的群（设置 →「路由（发到群）」）。只用 `rules.md` 里写明的路由名，不要自己编；不带 `--to` 时私信给用户；路由不存在会退回私信并注明。加急只加急用户本人。
 
 No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
 没有 Node 也可以：按同样字段写 JSON，先写成 `.` 开头的临时文件，再在同一目录改名为唯一的 `*.json`。
