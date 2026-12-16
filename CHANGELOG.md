@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-16
+
 ### Added
 
 - The agent skill explains how to choose a group (only from the routes table in `rules.md`, checked with `--list-routes`), what to do when there is no group for a reminder, and how to walk you through setting one up. Reinstall the skill from the setup guide to get it.
@@ -87,7 +89,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/NeoAgentman/orca-feishu-notify/releases/tag/v0.3.0
