@@ -57,6 +57,33 @@ export async function defaultExecOrca(args: readonly string[]): Promise<string> 
   return stdout
 }
 
+/** Why an `orca` CLI call failed, without the command line (which holds temp file paths). */
+export interface OrcaCliFailure {
+  /** `session_caller_not_live`, `ENOENT`, `timeout`, ... when known. */
+  code?: string
+  message: string
+}
+
+export function describeOrcaFailure(err: unknown): OrcaCliFailure {
+  const e = (err ?? {}) as { code?: unknown; killed?: unknown; signal?: unknown; stderr?: unknown; message?: unknown }
+  if (e.code === 'ENOENT') return { code: 'ENOENT', message: 'orca command not found' }
+  if (e.killed === true || e.code === 'ETIMEDOUT') return { code: 'timeout', message: 'orca command timed out' }
+  const text = [e.stderr, e.message, typeof err === 'string' ? err : '']
+    .filter((v): v is string => typeof v === 'string')
+    .join('\n')
+  const line = text
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => /^error:/i.test(l))
+  const body = (line ?? text.split('\n').find((l) => l.trim() && !l.startsWith('Command failed:')) ?? '')
+    .replace(/^error:\s*/i, '')
+    .replace(/\s*Orchestration mutation request ID:.*$/i, '')
+    .trim()
+  const match = /^([a-z][a-z0-9_]*):\s*(.*)$/.exec(body)
+  if (match) return { code: match[1], message: match[2] || match[1] }
+  return { message: body || 'unknown error' }
+}
+
 export function normalizeItemStatus(status: string | null | undefined): string {
   return (status ?? '').trim().toLowerCase().replace(/-/g, '_')
 }

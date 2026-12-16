@@ -13,6 +13,7 @@ import type { FeishuEventEnvelope } from '../feishu/ws'
 import { buildAnsweredCard } from './cards'
 import {
   CARD_ACTION_KIND,
+  describeOrcaFailure,
   fetchItemDetail,
   isNeedsYouStatus,
   sendItemAnswerToOrca,
@@ -63,6 +64,20 @@ export class NeedsYouReplyHandler {
 
   private get t(): Translate {
     return this.deps.getTranslate?.() ?? defaultTranslate
+  }
+
+  /** Short toast saying why the answer did not reach Orca. */
+  private writeFailedText(itemNumber: number, failure: { code?: string; message: string }): string {
+    const t = this.t
+    let reason: string
+    if (failure.code === 'session_caller_not_live') reason = t('reply.reason.chatClosed')
+    else if (failure.code === 'ENOENT') reason = t('reply.reason.noCli')
+    else if (failure.code === 'timeout') reason = t('reply.reason.timeout')
+    else {
+      const msg = failure.message.length > 120 ? `${failure.message.slice(0, 119)}…` : failure.message
+      reason = /[.。!！?？…]$/.test(msg) ? msg : `${msg}.`
+    }
+    return t('reply.writeFailed', { n: itemNumber, reason })
   }
 
   async handleEvent(envelope: FeishuEventEnvelope): Promise<Record<string, unknown> | void> {
@@ -349,7 +364,9 @@ export class NeedsYouReplyHandler {
         status: 'failed',
         error: msg
       })
-      return { toast: { type: 'error', content: this.t('reply.writeFailed') } }
+      return {
+        toast: { type: 'error', content: this.writeFailedText(input.itemNumber, describeOrcaFailure(err)) }
+      }
     } finally {
       this.inFlight.delete(askKey)
     }

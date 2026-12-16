@@ -384,7 +384,10 @@ export const en = {
   'reply.duplicate': 'Item #{n} was already answered.',
   'reply.inProgress': 'Item #{n} is being submitted, please wait.',
   'reply.done': 'Replied to #{n}: {answer}',
-  'reply.writeFailed': 'Failed to write back to Orca. Please try again later.',
+  'reply.writeFailed': 'Could not write back #{n} to Orca: {reason} You can answer it in Orca instead.',
+  'reply.reason.chatClosed': 'the chat it was sent to is closed, so nothing was sent.',
+  'reply.reason.noCli': 'the orca command was not found.',
+  'reply.reason.timeout': 'Orca did not respond in time.',
 
   // QR authorization status
   'qrmsg.cancelled': 'QR authorization cancelled.',

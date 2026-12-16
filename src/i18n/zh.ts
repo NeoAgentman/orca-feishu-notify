@@ -201,7 +201,10 @@ export const zh: Record<MessageKey, string> = {
   'reply.duplicate': '事项 #{n} 已回复，无需重复提交。',
   'reply.inProgress': '事项 #{n} 正在提交回复，请稍候。',
   'reply.done': '已回复 #{n}：{answer}',
-  'reply.writeFailed': '写回 Orca 失败，请稍后重试。',
+  'reply.writeFailed': '#{n} 写回 Orca 失败：{reason}可以直接在 Orca 里回答。',
+  'reply.reason.chatClosed': '要发往的对话已关闭，消息没有发出。',
+  'reply.reason.noCli': '找不到 orca 命令。',
+  'reply.reason.timeout': 'Orca 没有及时响应。',
 
   'qrmsg.cancelled': '已取消扫码授权。',
   'qrmsg.initializing': '正在初始化飞书 / Lark 应用注册…',

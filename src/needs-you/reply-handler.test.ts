@@ -2,6 +2,7 @@ import { assert, describe, test } from 'orca/testing'
 import { buildNeedsYouCard, buildNeedsYouDedupeKey } from './cards'
 import { CARD_ACTION_KIND, extractPendingAsks, findNeedsYouEventId, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
 import { NeedsYouReplyHandler } from './reply-handler'
+import { translator } from '../i18n'
 import type { ReplyRecord } from '../shared/protocol'
 import type { TrackedNeedsYouCard } from '../store/store'
 
@@ -348,5 +349,66 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     assert.equal(replies[0].answer, 'Tokyo')
     assert.equal(replies[0].source, 'quote')
     assert.equal(replies[0].status, 'replied')
+  })
+
+  test('a failed write-back says why in the toast', async () => {
+    const replies: ReplyRecord[] = []
+    const cardUpdates: string[] = []
+    let sendError: Error = new Error('')
+    const handler = new NeedsYouReplyHandler({
+      getRecipientOpenId: async () => 'ou_owner',
+      getSelectedBots: async () => ['Assistant'],
+      findTrackedCard: async () => undefined,
+      updateCard: async (messageId) => {
+        cardUpdates.push(messageId)
+        return { ok: true }
+      },
+      recordReply: async (r) => {
+        replies.push(r)
+      },
+      getTranslate: () => translator('zh'),
+      execOrca: async (args) => {
+        if (args[0] === 'bot') {
+          return JSON.stringify({
+            ok: true,
+            result: {
+              item: SAMPLE_ITEM,
+              events: [
+                {
+                  id: 'e10',
+                  data: { ask: { context: '', questions: [{ prompt: 'Q', options: [{ label: 'Yes' }] }] } }
+                }
+              ]
+            }
+          })
+        }
+        throw sendError
+      }
+    })
+    const click = () =>
+      handler.handleEvent({
+        header: { event_type: 'card.action.trigger' },
+        event: {
+          operator: { open_id: 'ou_owner' },
+          action: {
+            value: { kind: CARD_ACTION_KIND, botName: 'Assistant', itemNumber: 42, askEventId: 'e10', optionIndex: 0 }
+          },
+          context: { open_message_id: 'om_card_1' }
+        }
+      }) as Promise<{ toast: { type: string; content: string } }>
+
+    sendError = new Error(
+      'Command failed: orca orchestration send --body-file /tmp/body.txt\n' +
+        'error: session_caller_not_live: Agent session c1 has ended: its chat was closed. No message was sent.\n'
+    )
+    const closed = await click()
+    assert.equal(closed.toast.type, 'error')
+    assert.equal(closed.toast.content, '#42 写回 Orca 失败：要发往的对话已关闭，消息没有发出。可以直接在 Orca 里回答。')
+    assert.equal(cardUpdates.length, 0)
+    assert.equal(replies[0].status, 'failed')
+
+    sendError = new Error('Command failed: orca orchestration send\nerror: bot_not_found: No bot named Assistant\n')
+    const other = await click()
+    assert.equal(other.toast.content, '#42 写回 Orca 失败：No bot named Assistant.可以直接在 Orca 里回答。')
   })
 })
