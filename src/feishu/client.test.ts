@@ -265,7 +265,28 @@ describe('FeishuClient', () => {
       { chatId: 'oc_demo_group' }
     )
     assert.equal(res.status, 'partial')
+    assert.equal(res.urgentUnreachable, true)
     assert.match(res.error ?? '', /not in that chat/)
+  })
+
+  test('marks only "cannot buzz here" errors as unreachable, not quota errors', async () => {
+    let code = 230001
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 't', expire: 7200 })
+      if (url.includes('receive_id_type=chat_id')) return jsonResp({ code: 0, data: { message_id: 'om_group_3' } })
+      return jsonResp({ code, msg: 'x' }, 400)
+    }
+    const client = new FeishuClient({ fetchFn })
+    const send = () =>
+      client.sendReminder(CREDS, { level: 'phone', title: 'T', body: 'B' }, { chatId: 'oc_demo_group' })
+    assert.equal((await send()).urgentUnreachable, true)
+    code = 230052
+    assert.equal((await send()).urgentUnreachable, true)
+    code = 230024
+    const quota = await send()
+    assert.equal(quota.status, 'partial')
+    assert.equal(quota.urgentUnreachable, undefined)
   })
 
   test('adds a notice line to the card', () => {

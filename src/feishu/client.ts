@@ -28,7 +28,16 @@ export interface SendReminderResult {
   status: 'sent' | 'partial' | 'failed'
   messageId?: string
   error?: string
+  /**
+   * The card was sent but Feishu could not buzz the owner on it: the owner is not in that chat
+   * (230001 / skipped id), the group does not let the bot buzz (230052), or it is an external
+   * group (230027). Other buzz failures (quota, network) leave this unset.
+   */
+  urgentUnreachable?: boolean
 }
+
+/** Buzz errors that mean "not possible on this message", as opposed to quota or network errors. */
+const URGENT_UNREACHABLE_CODES: ReadonlySet<number> = new Set([230001, 230027, 230052])
 
 export type ListChatsResult =
   | { ok: true; chats: FeishuChatSummary[] }
@@ -475,17 +484,19 @@ export class FeishuClient {
         return {
           status: 'partial',
           messageId,
-          error: this.t()('client.urgentFailedCode', { endpoint: urgentEndpoint, code, msg })
+          error: this.t()('client.urgentFailedCode', { endpoint: urgentEndpoint, code, msg }),
+          ...(URGENT_UNREACHABLE_CODES.has(code) ? { urgentUnreachable: true } : {})
         }
       }
-      // Feishu answers code 0 but lists ids it skipped, e.g. the owner is not in the group.
+      // Feishu may answer code 0 but list ids it skipped (the owner is the only id sent).
       const inner = data.data && typeof data.data === 'object' ? (data.data as Record<string, unknown>) : undefined
       const invalid = Array.isArray(inner?.invalid_user_id_list) ? inner.invalid_user_id_list : []
-      if (invalid.includes(creds.recipientOpenId)) {
+      if (invalid.length > 0) {
         return {
           status: 'partial',
           messageId,
-          error: this.t()('client.urgentNotInChat', { endpoint: urgentEndpoint })
+          error: this.t()('client.urgentNotInChat', { endpoint: urgentEndpoint }),
+          urgentUnreachable: true
         }
       }
       return { status: 'sent', messageId }

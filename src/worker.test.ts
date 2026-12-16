@@ -674,6 +674,7 @@ describe('Feishu Notify worker', () => {
     const buzzes: Array<{ url: string; body: string }> = []
     let groupGone = false
     let groupBuzzSkipsOwner = false
+    let groupBuzzQuota = false
     const fetchFn: FetchLike = async (input, init) => {
       const url = String(input)
       if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_g', expire: 7200 })
@@ -686,8 +687,11 @@ describe('Feishu Notify worker', () => {
       }
       if (url.includes('/urgent_app')) {
         buzzes.push({ url, body: String(init?.body ?? '') })
-        const invalid = groupBuzzSkipsOwner && url.includes('om_chat_id_') ? ['ou_owner'] : []
-        return jsonResp({ code: 0, data: { invalid_user_id_list: invalid } })
+        if (url.includes('om_chat_id_') && groupBuzzSkipsOwner) {
+          return jsonResp({ code: 230001, msg: 'invalid user id list' }, 400)
+        }
+        if (url.includes('om_chat_id_') && groupBuzzQuota) return jsonResp({ code: 230024, msg: 'quota exceeded' }, 400)
+        return jsonResp({ code: 0, data: { invalid_user_id_list: [] } })
       }
       throw new Error(`Unexpected URL: ${url}`)
     }
@@ -750,6 +754,19 @@ describe('Feishu Notify worker', () => {
     assert.equal(r5.chatName, 'Steam group')
     assert.deepEqual(sends.slice(-2).map((x) => x.type), ['chat_id', 'open_id'])
     assert.ok(buzzes.at(-1)?.url.includes('om_open_id_'))
+
+    // 6. Quota (or another buzz error): partial, no direct copy, no second buzz.
+    groupBuzzSkipsOwner = false
+    groupBuzzQuota = true
+    const sendsBefore = sends.length
+    const buzzesBefore = buzzes.length
+    const r6q = await send('6q.json', { level: 'urgent', title: 'Quota', body: 'b', to: 'steam' })
+    assert.equal(r6q.status, 'partial')
+    assert.equal(r6q.urgentDm, undefined)
+    assert.match(r6q.error ?? '', /230024/)
+    assert.equal(sends.length, sendsBefore + 1)
+    assert.equal(buzzes.length, buzzesBefore + 1)
+    groupBuzzQuota = false
 
     // No --to: unchanged direct chat.
     const r6 = await send('6.json', { level: 'normal', title: 'Plain', body: 'b' })

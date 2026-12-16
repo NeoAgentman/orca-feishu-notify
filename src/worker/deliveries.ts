@@ -107,8 +107,8 @@ export class DeliveryService {
   /**
    * Delivers to the direct chat, or to the group of `payload.to`. A missing route or a group send
    * failure falls back to the direct chat with a note on the card. When the group card is posted
-   * but its urgent buzz fails (for example you are not in that group), a direct copy carries the
-   * buzz. Buzzes always target only the owner.
+   * but Feishu cannot buzz the owner on it (not in that group, or the group does not allow it), a
+   * direct copy carries the buzz. Buzzes always target only the owner and are never retried.
    */
   private async send(
     creds: FeishuCredentials,
@@ -135,9 +135,13 @@ export class DeliveryService {
       return fallbackToDm(t('route.reason.groupFailed', { error: group.error ?? '' }), group.error)
     }
     const chatName = route.chatName || route.name
-    if (group.status === 'sent') return { result: group, extra: { route: route.name, chatName } }
+    // Buzz failures other than "cannot buzz you on this group message" (quota, network) are not
+    // retried through a direct copy: a phone buzz must never be placed twice.
+    if (group.status === 'sent' || !group.urgentUnreachable) {
+      return { result: group, extra: { route: route.name, chatName } }
+    }
 
-    // The group card is posted but its buzz failed: buzz the owner through a direct copy.
+    // The group card is posted but Feishu cannot buzz the owner on it: buzz a direct copy.
     const dm = await this.feishu.sendReminder(creds, payload, {
       notice: t('route.notice.urgent', { route: route.name })
     })

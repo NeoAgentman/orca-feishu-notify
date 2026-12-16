@@ -77,7 +77,8 @@ export function validateReminderPayload(
       return { ok: false, error: t('outbox.badTo') }
     }
     // Unknown or malformed names are not rejected: the reminder falls back to the direct chat.
-    to = obj.to.trim().toLowerCase() || undefined
+    // Capped so a mistaken long value is not copied into logs, records and the card note.
+    to = obj.to.trim().toLowerCase().slice(0, 64) || undefined
   }
 
   return {
