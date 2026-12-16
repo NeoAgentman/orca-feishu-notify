@@ -2,10 +2,10 @@
 // the outbox folder, so `bin/notify.ts --list-routes` can show them: the CLI runs outside Orca
 // and cannot read plugin storage. The outbox scan ignores dot-files, so this is never sent.
 import { randomBytes } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RouteConfig } from '../shared/protocol'
-import { expandHomeDir } from './scan'
+import { expandHomeDir, renameWithRetry } from './scan'
 
 export const ROUTE_INDEX_FILE = '.routes.json'
 
@@ -23,7 +23,10 @@ export function buildRouteIndex(routes: readonly RouteConfig[], now: number): Ro
   }
 }
 
-/** Writes the index atomically (temp dot-file, then rename) into the outbox folder. */
+/**
+ * Writes the index atomically (temp dot-file, then rename) into the outbox folder. The rename is
+ * retried briefly because Windows refuses it while the CLI or a virus scanner has the file open.
+ */
 export async function writeRouteIndex(outboxDir: string, index: RouteIndex): Promise<string> {
   const dir = expandHomeDir(outboxDir)
   await mkdir(dir, { recursive: true })
@@ -31,7 +34,7 @@ export async function writeRouteIndex(outboxDir: string, index: RouteIndex): Pro
   const tmp = join(dir, `${ROUTE_INDEX_FILE}.${randomBytes(4).toString('hex')}.tmp`)
   try {
     await writeFile(tmp, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
-    await rename(tmp, target)
+    await renameWithRetry(tmp, target)
   } catch (err) {
     await rm(tmp, { force: true })
     throw err
