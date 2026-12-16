@@ -165,6 +165,34 @@ describe('outbox scanner and CLI helper', () => {
     })
   })
 
+  test('bin/notify.ts --list-routes prints the route list from the outbox', async () => {
+    const dir = await makeTempDir()
+    const cliPath = resolve('bin/notify.ts')
+    await assert.rejects(() => execFileAsync(process.execPath, [cliPath, '--list-routes', '--outbox', dir]), /No route list/)
+    await writeFile(
+      join(dir, '.routes.json'),
+      JSON.stringify({
+        version: 1,
+        updatedAt: '2026-12-16T00:00:00.000Z',
+        routes: [
+          { name: 'ci', group: 'Build alerts' },
+          { name: 'steam', group: 'Steam group' }
+        ]
+      })
+    )
+    const { stdout } = await execFileAsync(process.execPath, [cliPath, '--list-routes', '--outbox', dir])
+    assert.match(stdout, /^Routes \(updated 2026-12-16T00:00:00.000Z\):/)
+    assert.match(stdout, /\n  ci     Build alerts\n  steam  Steam group\n$/)
+    const json = await execFileAsync(process.execPath, [cliPath, '--list-routes', '--json', '--outbox', dir])
+    assert.deepEqual(JSON.parse(json.stdout), [
+      { name: 'ci', group: 'Build alerts' },
+      { name: 'steam', group: 'Steam group' }
+    ])
+    await writeFile(join(dir, '.routes.json'), JSON.stringify({ version: 1, routes: [] }))
+    const empty = await execFileAsync(process.execPath, [cliPath, '--list-routes', '--outbox', dir])
+    assert.match(empty.stdout, /No routes set up/)
+  })
+
   test('bin/notify.ts writes --to as a route name and rejects malformed names', async () => {
     const dir = await makeTempDir()
     const cliPath = resolve('bin/notify.ts')

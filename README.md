@@ -127,6 +127,7 @@ node bin/notify.ts \
 | `--dedupe-key <key>` | Optional 24-hour de-duplication key |
 | `--from <name>` | Optional sender label |
 | `--to <route>` | Optional route name (lower-case letters, digits and hyphens): send to that route's group |
+| `--list-routes [--json]` | Print the routes set up in the plugin (route name and group name, no group ids) and exit. Reads `.routes.json`, which the plugin keeps in the outbox folder while Orca runs |
 | `--outbox <dir>` | Outbox folder (default `$FEISHU_NOTIFY_OUTBOX` or `~/.feishu-notify/outbox`) |
 
 On macOS and Linux you can also run `./bin/notify.ts` directly. Windows has no shebang support, so use `node bin/notify.ts`.

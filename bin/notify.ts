@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// CLI helper that writes a validated reminder JSON file atomically into the Feishu Notify outbox.
+// CLI helper that writes a validated reminder JSON file atomically into the Feishu Notify outbox,
+// and lists the routes the plugin mirrors into the outbox (`.routes.json`).
 import { randomBytes } from 'node:crypto'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -17,9 +18,13 @@ interface CliArgs {
   to?: string
   outbox: string
   help: boolean
+  listRoutes: boolean
+  json: boolean
 }
 
 const DEFAULT_OUTBOX = '~/.feishu-notify/outbox'
+// Written by the plugin's worker (src/outbox/route-index.ts); holds route and group names only.
+const ROUTE_INDEX_FILE = '.routes.json'
 const VALID_LEVELS = new Set<string>(['normal', 'urgent', 'phone'])
 // Same rule as src/shared/routes.ts (kept here so the CLI stays a single dependency-free file).
 const ROUTE_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -36,6 +41,7 @@ function expandHome(inputPath: string): string {
 function printHelp(): void {
   const text = `Usage:
   ./bin/notify.ts --title "<title>" --body "<markdown>" [options]
+  ./bin/notify.ts --list-routes [--json] [--outbox <dir>]
 
 Options:
   --level <normal|urgent|phone>  Reminder level (default: normal)
@@ -47,6 +53,8 @@ Options:
   --to <route>                   Optional route name: send to that route's Feishu group instead of
                                  your direct chat (routes are set up in the plugin's Settings tab;
                                  an unknown route falls back to your direct chat)
+  --list-routes                  Print the routes set up in the plugin (route name and group name)
+                                 and exit; add --json for machine-readable output
   --outbox <dir>                 Outbox folder (default: $FEISHU_NOTIFY_OUTBOX or ${DEFAULT_OUTBOX})
   -h, --help                     Show this help message
 `
@@ -63,11 +71,21 @@ function parseArgs(argv: string[]): CliArgs {
   let to: string | undefined
   let outbox = process.env.FEISHU_NOTIFY_OUTBOX || DEFAULT_OUTBOX
   let help = false
+  let listRoutes = false
+  let json = false
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '-h' || arg === '--help') {
       help = true
+      continue
+    }
+    if (arg === '--list-routes') {
+      listRoutes = true
+      continue
+    }
+    if (arg === '--json') {
+      json = true
       continue
     }
     const next = argv[i + 1]
@@ -110,7 +128,7 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { level, title, body, url, dedupeKey, from, to, outbox, help }
+  return { level, title, body, url, dedupeKey, from, to, outbox, help, listRoutes, json }
 }
 
 async function readStdin(): Promise<string> {
@@ -121,10 +139,43 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+/** Prints the route list the plugin mirrors into the outbox. Exits 1 when there is none yet. */
+async function listRoutes(outbox: string, json: boolean): Promise<void> {
+  const file = join(expandHome(outbox), ROUTE_INDEX_FILE)
+  let text: string
+  try {
+    text = await readFile(file, 'utf8')
+  } catch {
+    throw new Error(
+      `No route list at ${file}. The Feishu Notify plugin (0.4.1 or later) writes it while Orca is running; open Orca, or pass the plugin's outbox folder with --outbox.`
+    )
+  }
+  const parsed = JSON.parse(text) as { updatedAt?: unknown; routes?: unknown }
+  const routes = (Array.isArray(parsed.routes) ? parsed.routes : [])
+    .filter((r): r is { name: string; group?: unknown } => Boolean(r) && typeof (r as { name?: unknown }).name === 'string')
+    .map((r) => ({ name: r.name, group: typeof r.group === 'string' ? r.group : '' }))
+  if (json) {
+    process.stdout.write(`${JSON.stringify(routes, null, 2)}\n`)
+    return
+  }
+  if (routes.length === 0) {
+    process.stdout.write('No routes set up. Reminders go to your direct chat. Add routes in the plugin panel: Settings > Routes to groups.\n')
+    return
+  }
+  const width = Math.max(...routes.map((r) => r.name.length))
+  const updated = typeof parsed.updatedAt === 'string' ? ` (updated ${parsed.updatedAt})` : ''
+  process.stdout.write(`Routes${updated}:\n`)
+  for (const r of routes) process.stdout.write(`  ${r.name.padEnd(width)}  ${r.group || '(unnamed group)'}\n`)
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
     printHelp()
+    return
+  }
+  if (args.listRoutes) {
+    await listRoutes(args.outbox, args.json)
     return
   }
 

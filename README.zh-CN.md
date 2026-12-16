@@ -127,6 +127,7 @@ node bin/notify.ts \
 | `--dedupe-key <key>` | 可选的 24 小时去重键 |
 | `--from <name>` | 可选的发送方标签 |
 | `--to <route>` | 可选的路由名（小写字母、数字和连字符）：发到该路由对应的群 |
+| `--list-routes [--json]` | 打印插件里设置的路由（路由名和群名，不含群 ID）后退出。读取插件在 Orca 运行时写到发件箱里的 `.routes.json` |
 | `--outbox <dir>` | 发件箱目录（默认取 `$FEISHU_NOTIFY_OUTBOX`，否则为 `~/.feishu-notify/outbox`） |
 
 macOS 和 Linux 上也可以直接运行 `./bin/notify.ts`。Windows 不支持 shebang，请用 `node bin/notify.ts`。
