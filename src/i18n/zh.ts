@@ -399,6 +399,9 @@ export const zh: Record<MessageKey, string> = {
   'guide.skill.refresh': '刷新',
   'guide.skill.how':
     'Orca 没有返回 Bot 目录的接口，所以插件在 ~/.orca/bots/*/bot.json 里按 Bot ID 查找。只会写入 SKILL.md 和 rules.template.md，并填好 notify.ts 的完整路径和发件箱目录。',
+  'guide.skill.rulesOutdated':
+    '你的 ~/.feishu-notify/rules.md 是按第 {version} 版规则模板写的，模板现在是第 {template} 版（新增小节：{sections}）。插件从不修改 rules.md；下次 agent 读到它时，会列出新内容并先问你要不要加。',
+  'guide.skill.rulesNoSections': '无，只有措辞和路径变化',
   'guide.skill.manualTitle': '手动安装',
   'guide.skill.manual': '把下面的目录复制到 Bot 的 home 下，命名为 skills/feishu-notify：',
   'guide.skill.cliPath': '技能运行的是插件放在下面这个固定目录里的 notify.ts，插件每次启动都会刷新它，插件更新后路径不变：',

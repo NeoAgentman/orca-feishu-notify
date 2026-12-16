@@ -367,6 +367,20 @@ function renderSkill(): HTMLElement {
     body.push(el('div', { class: 'muted' }, tx('panel.loading')))
   } else {
     if (!info.sourceFound) body.push(el('div', { class: 'banner warning' }, tx('guide.skill.noSource')))
+    if (info.rules?.outdated) {
+      const sections = info.rules.newSections.length > 0 ? info.rules.newSections.join(', ') : tx('guide.skill.rulesNoSections')
+      body.push(
+        el(
+          'div',
+          { class: 'banner' },
+          tx('guide.skill.rulesOutdated', {
+            version: String(info.rules.version ?? 1),
+            template: String(info.rules.templateVersion),
+            sections
+          })
+        )
+      )
+    }
     body.push(
       info.targets.length === 0
         ? el('div', { class: 'muted' }, tx('guide.skill.noBots'))

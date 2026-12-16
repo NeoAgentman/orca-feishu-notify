@@ -12,6 +12,7 @@ import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaBotSummary, SkillSnapshot, SkillTarget } from '../shared/protocol'
 import { cliPath } from './cli-sync'
+import { readRulesComparison } from './rules-version'
 
 export const SKILL_NAME = 'feishu-notify'
 export const SKILL_FILES = ['SKILL.md', 'rules.template.md'] as const
@@ -126,6 +127,9 @@ export async function getSkillStatus(
   outboxDir: string
 ): Promise<SkillSnapshot> {
   const files = await readSkillSource(paths, outboxDir)
+  const rules = paths.pluginDir
+    ? await readRulesComparison(paths.homeDir, join(paths.pluginDir, 'skills', SKILL_NAME, 'rules.template.md'))
+    : null
   const targets: SkillTarget[] = []
   for (const bot of bots) {
     const home = await findBotHome(paths.botsRoot, bot.id)
@@ -145,7 +149,17 @@ export async function getSkillStatus(
     sourceFound: files !== null,
     cliPath: displayPath(cliPath(paths.homeDir), paths.homeDir),
     ...(paths.pluginDir ? { sourceDir: displayPath(join(paths.pluginDir, 'skills', SKILL_NAME), paths.homeDir) } : {}),
-    targets
+    targets,
+    ...(rules
+      ? {
+          rules: {
+            version: rules.rulesVersion,
+            templateVersion: rules.templateVersion,
+            outdated: rules.outdated,
+            newSections: rules.newSections
+          }
+        }
+      : {})
   }
 }
 

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - On every start the plugin copies `bin/notify.ts` to a fixed folder, `~/.feishu-notify/bin/` (`%USERPROFILE%\.feishu-notify\bin\` on Windows), together with a `package.json` that lets Node run it on its own. Unlike the plugin's own folder, this path stays the same across plugin updates.
+- The rules template starts with a version marker (`<!-- feishu-notify-rules: 2 -->`), and new `rules.md` files keep it. When an agent finds a `rules.md` with an older marker or none, it sends as before, then lists what the template added and asks you before changing `rules.md`. The guide's Skill step also says when your `rules.md` is older than the template. The plugin itself never changes `rules.md`.
 
 ### Changed
 

@@ -1,7 +1,10 @@
+<!-- feishu-notify-rules: 2 -->
 # Feishu reminder rules / 飞书提醒规则
 
-<!-- Written by the agent from the user's answers on first use. Edit freely.
-     首次使用时由 agent 按用户的回答写成，可随时修改。 -->
+<!-- Written by the agent from the user's answers on first use. Edit freely. Keep the
+     version line at the top: it tells the agent which template this file was written from.
+     首次使用时由 agent 按用户的回答写成，可随时修改。请保留第一行的版本标记，agent 靠它判断
+     这份规则基于哪一版模板。 -->
 
 ## Paths / 路径
 

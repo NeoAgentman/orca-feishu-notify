@@ -190,6 +190,17 @@ export type SkillSnapshot = {
   /** Skill source folder, `~`-shortened, for the manual copy instructions. */
   sourceDir?: string
   targets: SkillTarget[]
+  /** How ~/.feishu-notify/rules.md compares with the bundled template; absent when it does not exist. */
+  rules?: SkillRulesInfo
+}
+
+export type SkillRulesInfo = {
+  /** Version marker in rules.md, or null when it has none (written from the first template). */
+  version: number | null
+  templateVersion: number
+  outdated: boolean
+  /** Section headings the template has and rules.md lacks. */
+  newSections: string[]
 }
 
 export type PluginStateSnapshot = {

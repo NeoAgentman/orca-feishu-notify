@@ -298,6 +298,9 @@ export const en = {
   'guide.skill.refresh': 'Refresh',
   'guide.skill.how':
     'Orca has no API that returns a bot\'s folder, so the plugin looks for it in ~/.orca/bots/*/bot.json. It writes only SKILL.md and rules.template.md, with the full path of notify.ts and your outbox folder filled in.',
+  'guide.skill.rulesOutdated':
+    'Your ~/.feishu-notify/rules.md was written from rules template {version}; the template is now at {template} (new sections: {sections}). The plugin never changes rules.md. The next time an agent reads it, it lists what is new and asks you before adding anything.',
+  'guide.skill.rulesNoSections': 'none, only wording and paths',
   'guide.skill.manualTitle': 'Install by hand',
   'guide.skill.manual':
     'Copy the folder below into your bot\'s home as skills/feishu-notify:',

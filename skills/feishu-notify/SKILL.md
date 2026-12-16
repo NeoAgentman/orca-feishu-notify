@@ -33,10 +33,16 @@ Before every reminder, read the user's rules file **`~/.feishu-notify/rules.md`*
 4. Whether some reminders should go to a Feishu group instead, and which route name (`--to`) to use for which situations. Run `--list-routes` to show the routes that exist; skip this if the user has none (see Step 3).
    有没有要发到飞书群的提醒、什么情况用哪个路由名（`--to`）。可用 `--list-routes` 列出已有路由；用户没有就跳过（见第 3 步）。
 
+Keep the template's first line, the version marker `<!-- feishu-notify-rules: N -->`, at the top of `rules.md`.
+保留模板第一行的版本标记 `<!-- feishu-notify-rules: N -->`，放在 `rules.md` 最上面。
+
 Then show the user the full `rules.md`, and continue the original work. Decide again under the new rules whether the reminder you were about to send should go out.
 写好后给用户看一遍 `rules.md`，再继续原来的事；刚才那条提醒按新规则决定是否补发。
 
 When the user says "change my Feishu reminder rules" (「改一下飞书提醒规则」), edit `rules.md` directly.
+
+**When the template is newer / 模板有新版时.** Compare the marker on the first line of `rules.md` with the one in `rules.template.md`. If `rules.md` has a lower number, or no marker at all (written from an older template), first send the reminder as `rules.md` says, then in your report list what the template has that `rules.md` lacks (sections, table rows, instructions) and ask the user whether to add them. Change `rules.md` only if they agree, and then set its marker to the template's number. If they decline, ask whether to update just the marker so you do not ask again. Never rewrite rules the user wrote.
+比较 `rules.md` 第一行的版本标记和 `rules.template.md` 的。`rules.md` 的数字更小或没有标记（按旧模板写的）时：先按 `rules.md` 照常发，再在汇报里列出模板有而 `rules.md` 没有的内容（小节、表格行、说明），问用户要不要加。用户同意才改 `rules.md`，改完把标记改成模板的数字；用户不加时，问要不要只更新标记，免得下次再问。不要改写用户自己写的规则。
 
 If `rules.md` names a different `notify.ts` path (older versions pointed into the plugin's own folder, which disappears after an update), use the fixed path anyway and ask the user whether to update that line in `rules.md`. Change it only if they agree.
 如果 `rules.md` 里写的 `notify.ts` 路径不是固定路径（旧版本指向插件自己的目录，插件更新后会失效），照样用固定路径，并问用户要不要把 `rules.md` 里这一行改掉；用户同意才改。

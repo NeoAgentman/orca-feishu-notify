@@ -77,6 +77,17 @@ describe('skill install', () => {
     assert.equal(await readFile(join(target, 'rules.md'), 'utf8'), 'personal rules')
   })
 
+  test('reports how rules.md compares with the template, without touching it', async () => {
+    const paths = await fixture()
+    await writeFile(join(paths.pluginDir!, 'skills', 'feishu-notify', 'rules.template.md'), '<!-- feishu-notify-rules: 2 -->\n## Paths\n## Routes\n')
+    assert.equal((await getSkillStatus(paths, [], '~/o')).rules, undefined)
+    await mkdir(join(paths.homeDir, '.feishu-notify'), { recursive: true })
+    await writeFile(join(paths.homeDir, '.feishu-notify', 'rules.md'), '## Paths\n')
+    const status = await getSkillStatus(paths, [], '~/o')
+    assert.deepEqual(status.rules, { version: null, templateVersion: 2, outdated: true, newSections: ['Routes'] })
+    assert.equal(await readFile(join(paths.homeDir, '.feishu-notify', 'rules.md'), 'utf8'), '## Paths\n')
+  })
+
   test('reports missing source files and unknown homes', async () => {
     const paths = await fixture()
     const noSource = await getSkillStatus({ ...paths, pluginDir: null }, [bot('bot-1', 'Alpha')], '~/o')
