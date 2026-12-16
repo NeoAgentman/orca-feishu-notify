@@ -41,6 +41,11 @@ describe('outbox scanner and CLI helper', () => {
     assert.equal(validateReminderPayload({ level: 'sms', title: 'Hi', body: 'x' }).ok, false)
     assert.equal(validateReminderPayload({ level: 'normal', title: '   ', body: 'x' }).ok, false)
     assert.equal(validateReminderPayload({ level: 'normal', title: 'Hi', body: 'x', url: 'javascript:alert(1)' }).ok, false)
+    const routed = validateReminderPayload({ level: 'normal', title: 'Hi', body: 'x', to: ' Steam ' })
+    assert.equal(routed.ok && routed.payload.to, 'steam')
+    const blankTo = validateReminderPayload({ level: 'normal', title: 'Hi', body: 'x', to: '  ' })
+    assert.equal(blankTo.ok && blankTo.payload.to, undefined)
+    assert.equal(validateReminderPayload({ level: 'normal', title: 'Hi', body: 'x', to: 7 }).ok, false)
   })
 
   test('moves valid files to sent/ and invalid or failed files to failed/ with error sidecar', async () => {

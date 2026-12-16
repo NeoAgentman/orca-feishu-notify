@@ -17,6 +17,8 @@ export type ReminderPayload = {
   dedupeKey?: string
   /** Optional sender name displayed on the reminder card. */
   from?: string
+  /** Optional route name; the reminder goes to that route's group instead of the direct chat. */
+  to?: string
 }
 
 /** A group chat the bot is in, as listed by GET /open-apis/im/v1/chats. */
@@ -60,6 +62,14 @@ export type DeliveryRecord = {
   messageId?: string
   error?: string
   dedupeKey?: string
+  /** Route the reminder asked for (`to`); absent for direct-chat reminders. */
+  route?: string
+  /** Group the reminder was posted to; absent when it went to the direct chat. */
+  chatName?: string
+  /** Why a routed reminder went to the direct chat instead of its group. */
+  fallback?: string
+  /** True when the group card was posted but the urgent buzz was sent through a direct-chat copy. */
+  urgentDm?: boolean
 }
 
 export type ReplySource = 'button' | 'quote'

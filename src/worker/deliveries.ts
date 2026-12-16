@@ -1,7 +1,9 @@
-// Sends one reminder (with 24-hour dedupe) and keeps the delivery and reply history that the
-// panel's Records tab shows. Only titles and statuses are stored, never message bodies.
+// Sends one reminder (with 24-hour dedupe) to the direct chat or to a route's group, and keeps the
+// delivery and reply history that the panel's Records tab shows. Only titles, statuses and route
+// names are stored, never message bodies.
 import { randomUUID } from 'node:crypto'
-import type { FeishuClient } from '../feishu/client'
+import type { FeishuClient, FeishuCredentials, SendReminderResult } from '../feishu/client'
+import { findRoute, parseRoutes } from '../shared/routes'
 import type { DeliveryRecord, DeliverySource, ReminderPayload, ReplyRecord } from '../shared/protocol'
 import {
   STORAGE_KEYS,
@@ -74,12 +76,13 @@ export class DeliveryService {
       return this.finish({ ...base, status: 'failed', error: t('worker.notConfigured') })
     }
 
-    const result = await this.feishu.sendReminder(creds, payload)
+    const { result, extra } = await this.send(creds, payload)
     const record: DeliveryRecord = {
       ...base,
       status: result.status,
       ...(result.messageId ? { messageId: result.messageId } : {}),
-      ...(result.error ? { error: result.error } : {})
+      ...(result.error ? { error: result.error } : {}),
+      ...extra
     }
 
     if (payload.dedupeKey && (result.status === 'sent' || result.status === 'partial')) {
@@ -88,13 +91,65 @@ export class DeliveryService {
     }
 
     await this.finish(record)
+    const where = record.route
+      ? ` [route ${record.route}${record.fallback ? ' -> direct chat fallback' : record.urgentDm ? ' + direct urgent copy' : ''}]`
+      : ''
     if (result.status === 'partial' || result.status === 'failed') {
-      ctx.log(`[${source}] ${payload.level} "${payload.title}" -> ${result.status}: ${result.error ?? ''}`)
+      ctx.log(`[${source}] ${payload.level} "${payload.title}"${where} -> ${result.status}: ${result.error ?? ''}`)
       await ctx.notifyDesktop(result.error ?? t('worker.reminderFailed', { title: payload.title }))
     } else {
-      ctx.log(`[${source}] ${payload.level} "${payload.title}" -> sent (${result.messageId ?? ''})`)
+      ctx.log(`[${source}] ${payload.level} "${payload.title}"${where} -> sent (${result.messageId ?? ''})`)
+      if (record.fallback) await ctx.notifyDesktop(t('route.notice.fallback', { route: record.route ?? '', reason: record.fallback }))
     }
     return record
+  }
+
+  /**
+   * Delivers to the direct chat, or to the group of `payload.to`. A missing route or a group send
+   * failure falls back to the direct chat with a note on the card. When the group card is posted
+   * but its urgent buzz fails (for example you are not in that group), a direct copy carries the
+   * buzz. Buzzes always target only the owner.
+   */
+  private async send(
+    creds: FeishuCredentials,
+    payload: ReminderPayload
+  ): Promise<{ result: SendReminderResult; extra: Partial<DeliveryRecord> }> {
+    const t = this.ctx.t()
+    if (!payload.to) return { result: await this.feishu.sendReminder(creds, payload), extra: {} }
+
+    const routeName = payload.to
+    const route = findRoute(parseRoutes(await this.ctx.orca.storage.get(STORAGE_KEYS.routes)), routeName)
+    const fallbackToDm = async (reason: string, firstError?: string) => {
+      const notice = t('route.notice.fallback', { route: routeName, reason })
+      const dm = await this.feishu.sendReminder(creds, payload, { notice })
+      const error = dm.status === 'failed' && firstError ? `${firstError} / ${dm.error ?? ''}` : dm.error
+      return {
+        result: { ...dm, ...(error ? { error } : {}) },
+        extra: { route: routeName, fallback: reason }
+      }
+    }
+    if (!route) return fallbackToDm(t('route.reason.unknown', { route: routeName }))
+
+    const group = await this.feishu.sendReminder(creds, payload, { chatId: route.chatId })
+    if (group.status === 'failed') {
+      return fallbackToDm(t('route.reason.groupFailed', { error: group.error ?? '' }), group.error)
+    }
+    const chatName = route.chatName || route.name
+    if (group.status === 'sent') return { result: group, extra: { route: route.name, chatName } }
+
+    // The group card is posted but its buzz failed: buzz the owner through a direct copy.
+    const dm = await this.feishu.sendReminder(creds, payload, {
+      notice: t('route.notice.urgent', { route: route.name })
+    })
+    const sent = dm.status === 'sent'
+    return {
+      result: {
+        status: sent ? 'sent' : 'partial',
+        ...(group.messageId ? { messageId: group.messageId } : {}),
+        error: sent ? t('route.urgentViaDm', { error: group.error ?? '' }) : `${group.error ?? ''} / ${dm.error ?? ''}`
+      },
+      extra: { route: route.name, chatName, ...(dm.status !== 'failed' ? { urgentDm: true } : {}) }
+    }
   }
 
   private async finish(record: DeliveryRecord): Promise<DeliveryRecord> {

@@ -71,6 +71,15 @@ export function validateReminderPayload(
     from = obj.from.trim()
   }
 
+  let to: string | undefined
+  if (obj.to !== undefined && obj.to !== null && obj.to !== '') {
+    if (typeof obj.to !== 'string') {
+      return { ok: false, error: t('outbox.badTo') }
+    }
+    // Unknown or malformed names are not rejected: the reminder falls back to the direct chat.
+    to = obj.to.trim().toLowerCase() || undefined
+  }
+
   return {
     ok: true,
     payload: {
@@ -79,7 +88,8 @@ export function validateReminderPayload(
       body: obj.body,
       ...(url ? { url } : {}),
       ...(dedupeKey ? { dedupeKey } : {}),
-      ...(from ? { from } : {})
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {})
     }
   }
 }

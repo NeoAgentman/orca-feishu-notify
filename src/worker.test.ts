@@ -666,4 +666,101 @@ describe('Feishu Notify worker', () => {
     assert.deepEqual(removed.routes, [])
     assert.deepEqual(activeWorker.refusals, [])
   })
+
+  test('routes outbox reminders to a group and falls back to the direct chat', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-routes-'))
+    tempDirs.push(outboxDir)
+    const sends: Array<{ type: string; receiveId: string; card: string }> = []
+    const buzzes: Array<{ url: string; body: string }> = []
+    let groupGone = false
+    let groupBuzzSkipsOwner = false
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_g', expire: 7200 })
+      const m = /\/open-apis\/im\/v1\/messages\?receive_id_type=(open_id|chat_id)$/.exec(url)
+      if (m) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { receive_id: string; content: string }
+        sends.push({ type: m[1], receiveId: body.receive_id, card: body.content })
+        if (m[1] === 'chat_id' && groupGone) return jsonResp({ code: 230002, msg: 'Bot is not in the chat' }, 400)
+        return jsonResp({ code: 0, data: { message_id: `om_${m[1]}_${sends.length}` } })
+      }
+      if (url.includes('/urgent_app')) {
+        buzzes.push({ url, body: String(init?.body ?? '') })
+        const invalid = groupBuzzSkipsOwner && url.includes('om_chat_id_') ? ['ou_owner'] : []
+        return jsonResp({ code: 0, data: { invalid_user_id_list: invalid } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 2_000_000_000_000, systemLocale: 'en-US' })
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_route_app', [SECRET_KEYS.appSecret]: 'sec_route_secret' },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' },
+        'feishu.routes': [{ name: 'steam', chatId: 'oc_demo_steam', chatName: 'Steam group' }]
+      },
+      settings: { outboxDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    const send = async (name: string, payload: Record<string, unknown>) => {
+      await writeFile(join(outboxDir, name), JSON.stringify(payload), 'utf8')
+      await activeWorker!.request('outbox.scanNow')
+      return (await activeWorker!.request('state.get')).history[0]
+    }
+
+    // 1. Known route: posted to the group by chat_id.
+    const r1 = await send('1.json', { level: 'normal', title: 'Group', body: 'secret body', to: 'steam' })
+    assert.equal(r1.status, 'sent')
+    assert.equal(r1.route, 'steam')
+    assert.equal(r1.chatName, 'Steam group')
+    assert.equal(r1.fallback, undefined)
+    assert.deepEqual(sends.at(-1)?.type, 'chat_id')
+    assert.equal(sends.at(-1)?.receiveId, 'oc_demo_steam')
+
+    // 2. Unknown route: direct chat with a note naming the route; the group is not tried.
+    const before = sends.length
+    const r2 = await send('2.json', { level: 'normal', title: 'Unknown', body: 'b', to: 'nope' })
+    assert.equal(r2.status, 'sent')
+    assert.equal(r2.route, 'nope')
+    assert.match(r2.fallback ?? '', /no route named "nope"/)
+    assert.equal(sends.length, before + 1)
+    assert.equal(sends.at(-1)?.type, 'open_id')
+    assert.match(sends.at(-1)?.card ?? '', /Meant for route \\"nope\\"/)
+
+    // 3. Group unavailable (bot removed): group attempt, then the direct chat.
+    groupGone = true
+    const r3 = await send('3.json', { level: 'normal', title: 'Gone', body: 'b', to: 'steam' })
+    assert.equal(r3.status, 'sent')
+    assert.match(r3.fallback ?? '', /230002/)
+    assert.equal(r3.chatName, undefined)
+    assert.deepEqual(sends.slice(-2).map((x) => x.type), ['chat_id', 'open_id'])
+
+    // 4. Urgent to a group buzzes only the owner on the group message.
+    groupGone = false
+    const r4 = await send('4.json', { level: 'urgent', title: 'Buzz', body: 'b', to: 'steam' })
+    assert.equal(r4.status, 'sent')
+    assert.equal(r4.urgentDm, undefined)
+    assert.ok(buzzes.at(-1)?.url.includes('om_chat_id_'))
+    assert.deepEqual(JSON.parse(buzzes.at(-1)?.body ?? '{}'), { user_id_list: ['ou_owner'] })
+
+    // 5. Owner not in the group: the buzz goes through a direct copy.
+    groupBuzzSkipsOwner = true
+    const r5 = await send('5.json', { level: 'urgent', title: 'Buzz DM', body: 'b', to: 'steam' })
+    assert.equal(r5.status, 'sent')
+    assert.equal(r5.urgentDm, true)
+    assert.equal(r5.chatName, 'Steam group')
+    assert.deepEqual(sends.slice(-2).map((x) => x.type), ['chat_id', 'open_id'])
+    assert.ok(buzzes.at(-1)?.url.includes('om_open_id_'))
+
+    // No --to: unchanged direct chat.
+    const r6 = await send('6.json', { level: 'normal', title: 'Plain', body: 'b' })
+    assert.equal(r6.route, undefined)
+    assert.equal(sends.at(-1)?.type, 'open_id')
+
+    // Logs name routes, never bodies or chat ids.
+    const logs = activeWorker.logs.join('\n')
+    assert.match(logs, /route steam/)
+    assert.ok(!logs.includes('secret body'))
+    assert.ok(!logs.includes('oc_demo_steam'))
+    assert.deepEqual(activeWorker.refusals, [])
+  })
 })
