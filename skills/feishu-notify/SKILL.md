@@ -55,6 +55,9 @@ node <plugin-dir>/bin/notify.ts \
 - Prefer single quotes around values in POSIX shells.
 - No need to confirm delivery; results appear in the plugin panel's **Records** tab.
 
+No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` (plus `"to"` for a route) to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
+没有 Node 也可以：按同样字段写 JSON（发到群时加 `"to"`），先写成 `.` 开头的临时文件，再在同一目录改名为唯一的 `*.json`。
+
 ## Step 3: groups (routes) / 发到群（路由）
 
 A route is a short name for one Feishu group the user set up in the plugin panel (Settings → Routes to groups). `--to <route>` sends there; without `--to` the reminder goes to the user directly. Urgent and phone buzzes still reach only the user. Needs you is never sent to groups.
@@ -64,10 +67,10 @@ A route is a short name for one Feishu group the user set up in the plugin panel
 
 - Pick the route **only** from the "situation → route" table in `rules.md`. Never invent a route name or guess from group names. No matching row → no `--to`.
   只按 `rules.md` 里「情况 → 路由名」表选；不要自己编路由名，也不要按群名猜。没有对应的行就不带 `--to`。
-- To check before sending, run `node <plugin-dir>/bin/notify.ts --list-routes` (route names and group names). If a route in `rules.md` is not in that list, still send (it falls back to the user's direct chat with a note) and tell the user in your report that the route is missing in the panel, so they can re-add it or fix `rules.md`.
-  发之前可用 `--list-routes` 核对。`rules.md` 里的路由在面板里不存在时照样发（会退回私信并注明），并在汇报里提醒用户去面板补上路由或改 `rules.md`。
-- If `--list-routes` says there is no route list, the plugin is not running or is older than 0.4.1; just send as `rules.md` says.
-  `--list-routes` 提示没有路由清单时，说明插件没在运行或版本低于 0.4.1，按 `rules.md` 照常发即可。
+- To check before sending, run `node <plugin-dir>/bin/notify.ts --list-routes --outbox '<outbox dir>'` with the same outbox folder you send to (see `rules.md`); it prints route names and group names. If a route in `rules.md` is not in that list, still send (it falls back to the user's direct chat with a note) and tell the user in your report that the route is missing in the panel, so they can re-add it or fix `rules.md`.
+  发之前可用 `--list-routes --outbox '<发件箱目录>'` 核对（发件箱目录与发送时相同，见 `rules.md`）。`rules.md` 里的路由在面板里不存在时照样发（会退回私信并注明），并在汇报里提醒用户去面板补上路由或改 `rules.md`。
+- If `--list-routes` says there is no route list, the outbox folder is wrong, the plugin is not running, or it is older than 0.4.1; just send as `rules.md` says.
+  `--list-routes` 提示没有路由清单时，可能是发件箱目录不对、插件没在运行或版本低于 0.4.1；按 `rules.md` 照常发即可。
 
 **No group for it yet / 没有对应的群**
 
@@ -84,9 +87,6 @@ When the user says "send X reminders to group Y" (「把 X 类提醒发到某群
 3. Type a route name (lower-case letters, digits, hyphens, e.g. `ci`), pick the group, **Add route**, then **Send test**. / 填路由名（小写字母、数字、连字符，如 `ci`），选群，点「添加路由」，再点「试发」。
 4. Run `--list-routes` to confirm the route exists. / 用 `--list-routes` 确认路由已存在。
 5. Add a row to the routes table in `rules.md`: the situation and the route name. Show the user the change. / 在 `rules.md` 的路由表里加一行「情况 → 路由名」，给用户看改动。
-
-No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
-没有 Node 也可以：按同样字段写 JSON，先写成 `.` 开头的临时文件，再在同一目录改名为唯一的 `*.json`。
 
 ## Example / 示例
 

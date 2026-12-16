@@ -35,7 +35,7 @@ My own cases / 我自己的情况:
 
 ## Routes to groups / 发到群（路由）
 
-Routes are set up in the plugin panel (Settings → Routes to groups). Only the rows below go to a group; everything else comes to me directly. Check with `node <plugin-dir>/bin/notify.ts --list-routes`.
+Routes are set up in the plugin panel (Settings → Routes to groups). Only the rows below go to a group; everything else comes to me directly. Check with `node <plugin-dir>/bin/notify.ts --list-routes --outbox '~/.feishu-notify/outbox'`.
 路由在插件面板「设置 → 路由（发到群）」里创建。只有下表里的情况发到群，其余都私信给我。可用 `--list-routes` 核对。
 
 | Situation / 情况 | `--to` route / 路由名 |
