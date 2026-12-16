@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-16
+
 ### Fixed
 
 - Needs you cards no longer show buttons from older questions. Only the latest question of the current Needs you round counts: a newer question replaces an older one, and a question is closed once the item leaves Needs you, even if it was never answered. A Needs you with only a comment now gets a card without buttons.
@@ -62,6 +64,7 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/NeoAgentman/orca-feishu-notify/releases/tag/v0.3.0
 [0.2.0]: https://github.com/NeoAgentman/orca-feishu-notify/commits/fec5277
