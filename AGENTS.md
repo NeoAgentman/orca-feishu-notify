@@ -37,10 +37,10 @@ src/worker/              Shared worker context, settings normalisation, deliveri
 src/feishu/              Feishu/Lark HTTP client, WebSocket long connection, QR app registration
 src/outbox/              Outbox scan, file watch, archive cleanup, settings input parsing
 src/needs-you/           Orca CLI wrapper, Needs you cards, poller, reply handling
-src/onboarding/          First-run guide state, setup checks (verifier), skill installer
+src/onboarding/          First-run guide state, setup checks (verifier), skill installer and updater, CLI copy to ~/.feishu-notify/bin
 src/panel/               HTML panel: Records, Settings, setup guide, panel <-> worker requests
 src/i18n/                English (en.ts) and Chinese (zh.ts) message tables
-src/shared/              Types shared by worker and panel (protocol.ts), version.ts, Feishu scope lists, route helpers (routes.ts)
+src/shared/              Types shared by worker and panel (protocol.ts), version.ts, Feishu scope lists, route helpers (routes.ts), line diff (diff.ts)
 src/store/               Plugin storage helpers: history, reply history, card map, dedupe, storage/secret keys
 skills/feishu-notify/    Agent skill (SKILL.md, rules.template.md) the guide installs into Orca bots
 scripts/check-repo.mjs   Repo checks that need neither Orca nor network (run in CI)
