@@ -182,6 +182,7 @@ export const zh: Record<MessageKey, string> = {
   'card.waitingConfirm': '该事项正在等待你的确认。',
   'card.waitingInput': '该事项正在 Orca 中等待你的输入。',
   'card.quoteHint': '也可以直接引用这张卡片回复文字。',
+  'card.quoteHintNoOptions': '引用这张卡片回复文字即可作答，文字会转给 Bot。',
   'card.recommended': '（推荐）',
   'card.repliedTitle': '✅ 已回复：#{n} {title}',
   'card.repliedAnswer': '**✅ 已回复：** {answer}',

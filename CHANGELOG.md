@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A Needs you with only a comment is sent again each time the item comes back to Needs you, instead of being skipped as a duplicate of the item's earlier card.
 - Answers from Feishu are written back to Orca even after the chat that created the item was closed. They used to be sent to that chat by id and failed with `session_caller_not_live`; they now go to the chat that owns the item, or the bot's Home Chat once it is gone.
 - When an answer cannot be written back, the Feishu toast now says why (chat closed, `orca` command missing, timeout, or Orca's own error message) and that you can answer in Orca instead, rather than only "try again later".
+- A Needs you card without a question now shows the bot's comment instead of the item description, and its hint says to quote-reply the card to answer.
 
 ## [0.3.0] - 2026-12-15
 

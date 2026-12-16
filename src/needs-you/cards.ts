@@ -3,6 +3,10 @@
 import { createHash } from 'node:crypto'
 import { defaultTranslate, type Translate } from '../i18n'
 import { CARD_ACTION_KIND, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
+
+/** Longest bot comment shown on a card; Orca keeps the full text. */
+const MAX_COMMENT_CHARS = 1500
+
 /**
  * One card per open question; without a question, one card per move into Needs you
  * (`needsYouEventId`), so a later comment-only Needs you on the same item is sent too.
@@ -41,7 +45,9 @@ export function buildNeedsYouCard(
   botName: string,
   item: OrcaBotItem,
   pendingAsks: readonly OrcaPendingAsk[],
-  t: Translate = defaultTranslate
+  t: Translate = defaultTranslate,
+  /** The bot's comment for this Needs you, shown when there is no open question. */
+  comment?: string
 ): Record<string, unknown> {
   const title = needsYouTitle(botName, item, t)
   const elements: Record<string, unknown>[] = []
@@ -93,8 +99,12 @@ export function buildNeedsYouCard(
       }
     }
   } else {
-    const fallbackText =
-      typeof item.question === 'string' && item.question.trim()
+    const trimmedComment = comment?.trim() ?? ''
+    const fallbackText = trimmedComment
+      ? trimmedComment.length > MAX_COMMENT_CHARS
+        ? `${trimmedComment.slice(0, MAX_COMMENT_CHARS - 1)}…`
+        : trimmedComment
+      : typeof item.question === 'string' && item.question.trim()
         ? `${t('card.question')}${item.question.trim()}`
         : typeof item.description === 'string' && item.description.trim()
           ? item.description.trim()
@@ -107,7 +117,7 @@ export function buildNeedsYouCard(
     elements: [
       {
         tag: 'plain_text',
-        content: t('card.quoteHint')
+        content: pendingAsks.some((a) => a.options.length > 0) ? t('card.quoteHint') : t('card.quoteHintNoOptions')
       }
     ]
   })

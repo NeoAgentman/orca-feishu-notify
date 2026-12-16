@@ -1,6 +1,6 @@
 import { assert, describe, test } from 'orca/testing'
 import { buildNeedsYouCard, buildNeedsYouDedupeKey } from './cards'
-import { CARD_ACTION_KIND, extractPendingAsks, findNeedsYouEventId, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
+import { CARD_ACTION_KIND, extractNeedsYouComment, extractPendingAsks, findNeedsYouEventId, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
 import { NeedsYouReplyHandler } from './reply-handler'
 import { translator } from '../i18n'
 import type { ReplyRecord } from '../shared/protocol'
@@ -121,6 +121,28 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     const keyAssistant = buildNeedsYouDedupeKey('Assistant', SAMPLE_ITEM, SAMPLE_ASKS)
     const keyResearcher = buildNeedsYouDedupeKey('Researcher', SAMPLE_ITEM, SAMPLE_ASKS)
     assert.notEqual(keyAssistant, keyResearcher)
+  })
+
+  test('a Needs you without a question shows the bot comment and no buttons', () => {
+    const events = [
+      { id: 'e1', kind: 'commented', actor: { kind: 'bot' }, data: { text: 'Earlier round' } },
+      { id: 'e2', kind: 'status', data: { from: 'needs_you', to: 'in_progress' } },
+      { id: 'e3', kind: 'commented', actor: { kind: 'bot' }, data: { text: 'Pick the next step in Orca when ready.' } },
+      { id: 'e4', kind: 'status', data: { from: 'in_progress', to: 'needs_you' } }
+    ]
+    const comment = extractNeedsYouComment(events)
+    assert.equal(comment, 'Pick the next step in Orca when ready.')
+    assert.equal(
+      extractNeedsYouComment([...events, { id: 'e5', kind: 'commented', actor: { kind: 'owner' }, data: { text: 'mine' } }]),
+      comment
+    )
+    assert.equal(extractNeedsYouComment(events.slice(0, 2)), undefined)
+
+    const card = buildNeedsYouCard('Assistant', SAMPLE_ITEM, extractPendingAsks(events), translator('en'), comment)
+    const elements = card.elements as Array<{ tag: string; content?: string; elements?: Array<{ content: string }> }>
+    assert.equal(elements.filter((e) => e.tag === 'action').length, 0)
+    assert.equal(elements[0].content, 'Pick the next step in Orca when ready.')
+    assert.equal(elements.at(-1)?.elements?.[0].content, translator('en')('card.quoteHintNoOptions'))
   })
 
   test('comment-only Needs you gets a new dedupe key each time the item enters Needs you', () => {

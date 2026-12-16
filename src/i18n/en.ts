@@ -364,6 +364,7 @@ export const en = {
   'card.waitingConfirm': 'This item is waiting for your confirmation.',
   'card.waitingInput': 'This item is waiting for your input in Orca.',
   'card.quoteHint': 'You can also quote-reply this card with text.',
+  'card.quoteHintNoOptions': 'Quote-reply this card with text to answer; it goes to the bot.',
   'card.recommended': ' (recommended)',
   'card.repliedTitle': '✅ Replied: #{n} {title}',
   'card.repliedAnswer': '**✅ Replied:** {answer}',

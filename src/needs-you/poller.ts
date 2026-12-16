@@ -91,7 +91,7 @@ export class NeedsYouPoller {
           if (isDeduped(dedupeMap, dedupeKey, ctx.nowFn())) continue
 
           const t = ctx.t()
-          const card = buildNeedsYouCard(botName, item, pendingAsks, t)
+          const card = buildNeedsYouCard(botName, item, pendingAsks, t, detail?.needsYouComment)
           const result = await this.feishu.sendCard(creds, card)
           const now = ctx.nowFn()
 

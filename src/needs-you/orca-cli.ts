@@ -45,6 +45,8 @@ export interface OrcaItemDetail {
   pendingAsks: OrcaPendingAsk[]
   /** Id of the latest status event that moved the item into Needs you (starts a round). */
   needsYouEventId?: string
+  /** The bot's latest comment in the current Needs you round, for cards without a question. */
+  needsYouComment?: string
 }
 
 export type ExecOrcaFn = (args: readonly string[]) => Promise<string>
@@ -173,6 +175,20 @@ export function extractPendingAsks(events: unknown): OrcaPendingAsk[] {
   return answered ? [] : [latest]
 }
 
+/** Text of the bot's latest comment in the current Needs you round (owner comments are skipped). */
+export function extractNeedsYouComment(events: unknown): string | undefined {
+  if (!Array.isArray(events)) return undefined
+  const round = events.slice(currentRoundStart(events))
+  for (let i = round.length - 1; i >= 0; i--) {
+    const ev = round[i]
+    if (!isRecord(ev) || ev.kind !== 'commented' || !isRecord(ev.data)) continue
+    if (isRecord(ev.actor) && ev.actor.kind === 'owner') continue
+    const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : ''
+    if (text) return text
+  }
+  return undefined
+}
+
 /** Id of the latest status event that moved the item into Needs you, if any. */
 export function findNeedsYouEventId(events: unknown): string | undefined {
   if (!Array.isArray(events)) return undefined
@@ -262,10 +278,12 @@ export async function fetchItemDetail(
   const item = parsed.result.item as unknown as OrcaBotItem
   const events = parsed.result.events
   const needsYouEventId = findNeedsYouEventId(events)
+  const needsYouComment = extractNeedsYouComment(events)
   return {
     item,
     pendingAsks: extractPendingAsks(events),
-    ...(needsYouEventId ? { needsYouEventId } : {})
+    ...(needsYouEventId ? { needsYouEventId } : {}),
+    ...(needsYouComment ? { needsYouComment } : {})
   }
 }
 
