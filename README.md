@@ -183,6 +183,24 @@ These are set only in the panel:
 | Watched bots | Settings → Watched Bots (from `orca bot list`) |
 | Routes (route name → group) | Settings → Routes to groups. Stored locally (`feishu.routes`) |
 
+### Feishu app permissions
+
+Apps created by QR code get all of these filled in. For an app set up by hand, or an older app, add them in the Open Platform and **publish a new version**.
+
+| Permission, event or callback | Used for | How the guide's Checks step verifies it |
+|---|---|---|
+| `im:message` | Sending and updating cards | Detected when the verification card is delivered |
+| `im:message:send_as_bot` | Sending as the bot | Detected when the verification card is delivered |
+| `im:message.p2p_msg:readonly` | Reading your quoted replies to the bot | Detected when you send the bot a message (with the event below) |
+| `im:message.urgent` | In-app urgent buzz | Cannot be checked without buzzing you; confirm by hand |
+| `im:message.urgent:sms` | SMS urgent buzz | Cannot be checked; confirm by hand |
+| `im:message.urgent:phone` | Phone-call urgent buzz | Cannot be checked; confirm by hand |
+| `im:chat:readonly` | Listing the bot's groups for routes | Detected by reading the group list |
+| Event `im.message.receive_v1` | Quoted replies | Detected when you send the bot a message |
+| Callback `card.action.trigger` | Answer buttons on cards | Detected when you tap **Verify** on the verification card |
+
+Events and the callback must use **Receive events through persistent connection**.
+
 ## How it works
 
 ```mermaid
