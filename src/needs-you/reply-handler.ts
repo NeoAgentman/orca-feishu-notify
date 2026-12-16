@@ -291,7 +291,6 @@ export class NeedsYouReplyHandler {
       await sendItemAnswerToOrca(
         {
           botName: ownerName,
-          chatId: item.chat?.id,
           itemNumber: input.itemNumber,
           title: item.title,
           prompt: targetAsk?.prompt,

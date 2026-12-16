@@ -231,7 +231,12 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     assert.equal(replies.length, 1)
     assert.equal(replies[0].answer, 'Singapore')
     assert.equal(replies[0].status, 'replied')
-    assert.ok(orcaCalls.some((a) => a[0] === 'orchestration' && a[1] === 'send'))
+    const send = orcaCalls.find((a) => a[0] === 'orchestration' && a[1] === 'send') ?? []
+    // Mail goes to the chat that owns the item (or the Home Chat once it is closed), never to a fixed chat id.
+    assert.equal(send[send.indexOf('--to') + 1], 'bot:Assistant')
+    assert.equal(send[send.indexOf('--item') + 1], '42')
+    assert.equal(send[send.indexOf('--type') + 1], 'handoff')
+    assert.ok(!send.includes('--chat'))
 
     // 4. Duplicate click is idempotent (no second orchestration send)
     const sendCountBefore = orcaCalls.filter((a) => a[0] === 'orchestration').length

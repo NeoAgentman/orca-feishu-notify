@@ -242,10 +242,14 @@ export async function fetchItemDetail(
   }
 }
 
+/**
+ * Mails the owner's answer to the bot as a handoff about the item. `--item` lands it in the chat
+ * that owns the item, or in the bot's Home Chat once that chat is closed; naming the chat with
+ * `--chat` instead fails with `session_caller_not_live` when it is closed.
+ */
 export async function sendItemAnswerToOrca(
   params: {
     botName: string
-    chatId?: string
     itemNumber: number
     title: string
     prompt?: string
@@ -270,8 +274,8 @@ export async function sendItemAnswerToOrca(
       'send',
       '--to',
       `bot:${params.botName}`,
-      '--chat',
-      params.chatId || 'new',
+      '--item',
+      String(params.itemNumber),
       '--type',
       'handoff',
       '--subject',
