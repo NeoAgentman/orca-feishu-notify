@@ -44,6 +44,18 @@ const fakeFetch: FetchLike = async (input, init) => {
   if (url.includes('/callback/ws/endpoint')) {
     return json({ code: 0, data: { URL: 'wss://example.invalid/ws?service_id=1', ClientConfig: { PingInterval: 3600 } } })
   }
+  if (url.includes('/open-apis/im/v1/chats')) {
+    return json({
+      code: 0,
+      data: {
+        has_more: false,
+        items: [
+          { chat_id: 'oc_demo_ci', name: 'CI' },
+          { chat_id: 'oc_demo_ops', name: 'Ops' }
+        ]
+      }
+    })
+  }
   if (url.includes('/open-apis/im/v1/messages')) {
     messageCounter++
     return json({ code: 0, data: { message_id: `om_demo_${messageCounter}` } })

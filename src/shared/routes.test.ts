@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'orca/testing'
 import {
+  deliveryDestination,
   findRoute,
   isValidRouteName,
   normalizeRouteName,
@@ -58,5 +59,21 @@ describe('routes', () => {
       { name: 'a', chatId: 'oc_demo_1', chatName: 'New' },
       { name: 'b', chatId: 'oc_demo_2', chatName: 'Kept' }
     ])
+  })
+
+  test('describes where a delivery went', () => {
+    const base = { id: '1', timestamp: 1, level: 'normal' as const, title: 'T', source: 'outbox' as const, status: 'sent' as const }
+    assert.deepEqual(deliveryDestination(base), { kind: 'direct' })
+    assert.deepEqual(deliveryDestination({ ...base, route: 'steam', chatName: 'Steam' }), {
+      kind: 'group',
+      route: 'steam',
+      chatName: 'Steam',
+      urgentDm: false
+    })
+    assert.deepEqual(deliveryDestination({ ...base, route: 'steam', fallback: 'gone' }), {
+      kind: 'fallback',
+      route: 'steam',
+      reason: 'gone'
+    })
   })
 })

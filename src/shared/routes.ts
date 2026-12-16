@@ -1,6 +1,6 @@
 // Reminder routes: a short name (e.g. `steam`) that an agent passes as `--to`, mapped to one
 // Feishu group chat. Pure helpers shared by the worker (storage, delivery) and the panel (form).
-import type { RouteConfig } from './protocol'
+import type { DeliveryRecord, RouteConfig } from './protocol'
 
 export const MAX_ROUTE_NAME_LENGTH = 32
 export const MAX_ROUTES = 50
@@ -57,4 +57,18 @@ export function refreshRouteChatNames(
     const chat = chats.find((c) => c.chatId === r.chatId)
     return chat && chat.name && chat.name !== r.chatName ? { ...r, chatName: chat.name } : r
   })
+}
+
+/** Where a delivery went, for the Records tab. Records from before routes count as direct. */
+export type DeliveryDestination =
+  | { kind: 'direct' }
+  | { kind: 'group'; route: string; chatName: string; urgentDm: boolean }
+  | { kind: 'fallback'; route: string; reason: string }
+
+export function deliveryDestination(record: DeliveryRecord): DeliveryDestination {
+  if (!record.route) return { kind: 'direct' }
+  if (record.fallback || !record.chatName) {
+    return { kind: 'fallback', route: record.route, reason: record.fallback ?? '' }
+  }
+  return { kind: 'group', route: record.route, chatName: record.chatName, urgentDm: record.urgentDm === true }
 }

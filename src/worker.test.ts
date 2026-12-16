@@ -756,6 +756,13 @@ describe('Feishu Notify worker', () => {
     assert.equal(r6.route, undefined)
     assert.equal(sends.at(-1)?.type, 'open_id')
 
+    // The panel's per-route test goes through the same routing.
+    groupBuzzSkipsOwner = false
+    const { record: tested } = await activeWorker.request('routes.test', { name: 'steam' })
+    assert.equal(tested.route, 'steam')
+    assert.equal(tested.chatName, 'Steam group')
+    assert.equal(sends.at(-1)?.type, 'chat_id')
+
     // Logs name routes, never bodies or chat ids.
     const logs = activeWorker.logs.join('\n')
     assert.match(logs, /route steam/)

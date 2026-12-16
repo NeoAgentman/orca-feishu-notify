@@ -1,5 +1,6 @@
 // Records tab: connection status line, recent Needs you replies and recent deliveries.
-import type { PluginStateSnapshot } from '../shared/protocol'
+import type { DeliveryRecord, PluginStateSnapshot } from '../shared/protocol'
+import { deliveryDestination } from '../shared/routes'
 import { el, formatTime, levelBadge, replyStatusBadge, statusBadge, tx, wsBadge } from './core'
 
 export function renderCompactStatusStrip(s: PluginStateSnapshot): HTMLElement {
@@ -56,6 +57,21 @@ export function renderReplyHistoryCard(s: PluginStateSnapshot): HTMLElement {
   return el('section', { class: 'card' }, header, list)
 }
 
+/** Direct chat, a route's group, or a direct-chat fallback for a route. */
+function destinationBadge(item: DeliveryRecord): HTMLElement | null {
+  if (item.source === 'needs-you' || item.status === 'deduped') return null
+  const d = deliveryDestination(item)
+  if (d.kind === 'direct') return el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
+  if (d.kind === 'group') {
+    return el(
+      'span',
+      { class: 'badge badge-accent' },
+      tx(d.urgentDm ? 'dest.groupUrgentDm' : 'dest.group', { route: d.route, group: d.chatName })
+    )
+  }
+  return el('span', { class: 'badge badge-warning' }, tx('dest.fallback', { route: d.route }))
+}
+
 export function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
   const header = el(
     'div',
@@ -78,10 +94,13 @@ export function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
     const topRow = el(
       'div',
       { class: 'row-between' },
-      el('div', { class: 'row' }, levelBadge(item.level), statusBadge(item.status)),
+      el('div', { class: 'row' }, levelBadge(item.level), statusBadge(item.status), destinationBadge(item)),
       el('span', { class: 'muted' }, `${formatTime(item.timestamp)} · ${tx(`source.${item.source}`)}`)
     )
     const row = el('div', { class: 'history-item' }, topRow, el('div', {}, item.title))
+    if (item.fallback) {
+      row.append(el('div', { class: 'muted' }, tx('dest.fallbackReason', { reason: item.fallback })))
+    }
     if (item.error) {
       row.append(el('div', { class: 'muted' }, item.error))
     }

@@ -294,6 +294,7 @@ declare module 'orca' {
     'chats.refresh': { output: PluginStateSnapshot }
     'routes.save': { input: RouteConfig; output: PluginStateSnapshot }
     'routes.delete': { input: { name: string }; output: PluginStateSnapshot }
+    'routes.test': { input: { name: string }; output: SendTestOutput }
     'skill.status': { output: SkillSnapshot }
     'skill.install': { input: { botId: string; overwrite?: boolean }; output: SkillSnapshot }
   }

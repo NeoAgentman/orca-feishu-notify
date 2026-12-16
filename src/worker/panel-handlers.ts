@@ -173,6 +173,22 @@ export function registerPanelHandlers(s: WorkerServices): void {
     return ctx.broadcast()
   })
 
+  handle('routes.test', async (input): Promise<SendTestOutput> => {
+    await s.refreshLang()
+    const t = ctx.t()
+    const name = normalizeRouteName(input?.name)
+    const record = await s.deliveries.dispatchReminder(
+      {
+        level: 'normal',
+        title: t('routes.testTitle', { route: name }),
+        body: t('routes.testBody', { time: new Date(ctx.nowFn()).toISOString() }),
+        to: name
+      },
+      'panel'
+    )
+    return { record }
+  })
+
   // Language
   handle('settings.setLanguage', async (input) => {
     await orca.settings.set('language', normalizeLanguageSetting(input?.language))
