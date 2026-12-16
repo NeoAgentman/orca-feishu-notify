@@ -21,7 +21,12 @@ export type ReminderPayload = {
   from?: string
   /** Optional route name; the reminder goes to that route's group instead of the direct chat. */
   to?: string
+  /** Message format; absent means `card`. */
+  format?: ReminderFormat
 }
+
+/** `card`: an interactive card (default). `post`: a Feishu rich text message, like a normal chat message. */
+export type ReminderFormat = 'card' | 'post'
 
 /** A group chat the bot is in, as listed by GET /open-apis/im/v1/chats. */
 export type FeishuChatSummary = {

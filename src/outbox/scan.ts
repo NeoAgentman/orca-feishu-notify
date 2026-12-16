@@ -3,13 +3,14 @@
 import { mkdir, readdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, extname, join } from 'node:path'
-import type { DeliveryRecord, ReminderLevel, ReminderPayload } from '../shared/protocol'
+import type { DeliveryRecord, ReminderFormat, ReminderLevel, ReminderPayload } from '../shared/protocol'
 import { isValidHttpUrl } from '../feishu/client'
 import { defaultTranslate, type Translate } from '../i18n'
 
 export const DEFAULT_OUTBOX_DIR = '~/.feishu-notify/outbox'
 
 const VALID_LEVELS: ReadonlySet<string> = new Set<ReminderLevel>(['normal', 'urgent', 'phone'])
+const VALID_FORMATS: ReadonlySet<string> = new Set<ReminderFormat>(['card', 'post'])
 
 export function expandHomeDir(inputPath: string): string {
   const trimmed = inputPath.trim()
@@ -81,6 +82,14 @@ export function validateReminderPayload(
     to = obj.to.trim().toLowerCase().slice(0, 64) || undefined
   }
 
+  let format: ReminderFormat | undefined
+  if (obj.format !== undefined && obj.format !== null && obj.format !== '') {
+    if (typeof obj.format !== 'string' || !VALID_FORMATS.has(obj.format)) {
+      return { ok: false, error: t('outbox.badFormat') }
+    }
+    format = obj.format as ReminderFormat
+  }
+
   return {
     ok: true,
     payload: {
@@ -90,7 +99,8 @@ export function validateReminderPayload(
       ...(url ? { url } : {}),
       ...(dedupeKey ? { dedupeKey } : {}),
       ...(from ? { from } : {}),
-      ...(to ? { to } : {})
+      ...(to ? { to } : {}),
+      ...(format === 'post' ? { format } : {})
     }
   }
 }

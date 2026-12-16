@@ -196,6 +196,7 @@ export const zh: Record<MessageKey, string> = {
   'outbox.badDedupeKey': '"dedupeKey" 无效：必须是非空字符串。',
   'outbox.badFrom': '"from" 无效：必须是非空字符串。',
   'outbox.badTo': '"to" 无效：必须是路由名字符串。',
+  'outbox.badFormat': '"format" 无效：只能是 "card" 或 "post"。',
   'outbox.malformed': 'JSON 格式错误：{error}',
   'outbox.deliveryFailed': '发送失败',
 
@@ -213,6 +214,7 @@ export const zh: Record<MessageKey, string> = {
   'client.chatsFailedCode': '读取群列表失败（code {code}）：{msg}',
   'client.chatsFailed': '读取群列表失败：{msg}',
   'client.fromNote': '来自：{from}',
+  'client.tooLarge': '未发送：消息有 {bytes} 字节，超过飞书对卡片和富文本消息的上限 {limit} 字节。请缩短正文，或拆成几条提醒。',
   'client.openLink': '打开链接',
   'client.noDetails': '（无详细内容）',
   'client.badgeUrgent': '【加急】',

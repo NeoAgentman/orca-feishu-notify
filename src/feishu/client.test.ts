@@ -1,5 +1,12 @@
 import { assert, describe, test } from 'orca/testing'
-import { FeishuClient, buildReminderCard, maskAppId, type FeishuCredentials } from './client'
+import {
+  FeishuClient,
+  MAX_MESSAGE_BYTES,
+  buildReminderCard,
+  buildReminderPost,
+  maskAppId,
+  type FeishuCredentials
+} from './client'
 import type { FetchLike } from './qr-auth'
 
 function jsonResp(body: unknown, status = 200) {
@@ -295,5 +302,58 @@ describe('FeishuClient', () => {
     const note = elements.at(-1)
     assert.equal(note?.tag, 'note')
     assert.equal(note?.elements?.[0].content, 'Meant for route steam')
+  })
+
+  test('builds a rich text post: title, Markdown paragraph, link paragraph, closing note', () => {
+    const post = buildReminderPost(
+      { level: 'urgent', title: 'Daily report', body: '## Done\n- **a**', url: 'https://example.com/r', from: 'nightly', format: 'post' },
+      undefined,
+      'Meant for route steam'
+    ) as { zh_cn: { title: string; content: Array<Array<Record<string, string>>> } }
+    assert.equal(post.zh_cn.title, '[URGENT] Daily report')
+    assert.deepEqual(post.zh_cn.content, [
+      [{ tag: 'md', text: '## Done\n- **a**' }],
+      [{ tag: 'a', text: 'Open Link', href: 'https://example.com/r' }],
+      [{ tag: 'text', text: 'From: nightly\nMeant for route steam' }]
+    ])
+    const plain = buildReminderPost({ level: 'normal', title: 'T', body: '' }) as {
+      zh_cn: { title: string; content: unknown[] }
+    }
+    assert.equal(plain.zh_cn.title, 'T')
+    assert.deepEqual(plain.zh_cn.content, [[{ tag: 'md', text: '(No details)' }]])
+  })
+
+  test('sends a post with msg_type post and still buzzes the owner for urgent', async () => {
+    const calls: Array<{ url: string; body: string }> = []
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      calls.push({ url, body: String(init?.body ?? '') })
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok', expire: 7200 })
+      if (url.includes('/urgent_app')) return jsonResp({ code: 0, data: { invalid_user_id_list: [] } })
+      return jsonResp({ code: 0, data: { message_id: 'om_post_1' } })
+    }
+    const client = new FeishuClient({ fetchFn })
+    const res = await client.sendReminder(CREDS, { level: 'urgent', title: 'T', body: 'B', format: 'post' })
+    assert.equal(res.status, 'sent')
+    const send = JSON.parse(calls[1]!.body) as { msg_type: string; content: string }
+    assert.equal(send.msg_type, 'post')
+    assert.deepEqual(JSON.parse(send.content).zh_cn.content[0], [{ tag: 'md', text: 'B' }])
+    assert.ok(calls[2]!.url.includes('/om_post_1/urgent_app'))
+  })
+
+  test('refuses a message over the 30 KB limit with the size in the error, without sending or cutting it', async () => {
+    const calls: string[] = []
+    const fetchFn: FetchLike = async (input) => {
+      calls.push(String(input))
+      return jsonResp({ code: 0, tenant_access_token: 'tok', expire: 7200 })
+    }
+    const client = new FeishuClient({ fetchFn })
+    const body = 'x'.repeat(MAX_MESSAGE_BYTES)
+    for (const format of ['post', 'card'] as const) {
+      const res = await client.sendReminder(CREDS, { level: 'phone', title: 'Big', body, format })
+      assert.equal(res.status, 'failed')
+      assert.match(res.error ?? '', /is \d+ bytes, over Feishu's limit of 30720 bytes/)
+    }
+    assert.ok(calls.every((u) => u.includes('tenant_access_token')))
   })
 })

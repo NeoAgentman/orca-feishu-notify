@@ -850,6 +850,34 @@ describe('Feishu Notify worker', () => {
     assert.equal(buzzes.length, buzzesBefore + 1)
     groupBuzzQuota = false
 
+    // 7. Rich text posts follow the same routing: group, fallback with the note in the closing
+    // paragraph, and the direct copy that carries the buzz.
+    const msgType = (i: number) => (JSON.parse(sends.at(i)?.card ?? '{}').zh_cn ? 'post' : 'card')
+    const p1 = await send('p1.json', { level: 'normal', title: 'Post', body: '**md**', to: 'steam', format: 'post' })
+    assert.equal(p1.status, 'sent')
+    assert.equal(sends.at(-1)?.type, 'chat_id')
+    assert.equal(msgType(-1), 'post')
+    const p2 = await send('p2.json', { level: 'normal', title: 'Post', body: 'b', to: 'nope', format: 'post' })
+    assert.equal(p2.status, 'sent')
+    assert.equal(sends.at(-1)?.type, 'open_id')
+    const fallbackPost = JSON.parse(sends.at(-1)?.card ?? '{}') as { zh_cn: { content: Array<Array<{ text: string }>> } }
+    assert.match(fallbackPost.zh_cn.content.at(-1)?.[0]?.text ?? '', /Meant for route "nope"/)
+    groupBuzzSkipsOwner = true
+    const p3 = await send('p3.json', { level: 'urgent', title: 'Post buzz', body: 'b', to: 'steam', format: 'post' })
+    assert.equal(p3.status, 'sent')
+    assert.equal(p3.urgentDm, true)
+    assert.deepEqual(sends.slice(-2).map((x) => x.type), ['chat_id', 'open_id'])
+    assert.equal(msgType(-1), 'post')
+    groupBuzzSkipsOwner = false
+
+    // 8. Too large: recorded as failed with the reason, moved to failed/, nothing sent.
+    const sendsBeforeBig = sends.length
+    const big = await send('big.json', { level: 'normal', title: 'Big', body: 'x'.repeat(40_000), format: 'post' })
+    assert.equal(big.status, 'failed')
+    assert.match(big.error ?? '', /over Feishu's limit of 30720 bytes/)
+    assert.equal(sends.length, sendsBeforeBig)
+    assert.ok((await readdir(join(outboxDir, 'failed'))).includes('big.json'))
+
     // No --to: unchanged direct chat.
     const r6 = await send('6.json', { level: 'normal', title: 'Plain', body: 'b' })
     assert.equal(r6.route, undefined)

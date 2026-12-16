@@ -409,6 +409,7 @@ export const en = {
   'outbox.badDedupeKey': 'Invalid "dedupeKey": must be a non-empty string.',
   'outbox.badFrom': 'Invalid "from": must be a non-empty string.',
   'outbox.badTo': 'Invalid "to": must be a route name string.',
+  'outbox.badFormat': 'Invalid "format": expected "card" or "post".',
   'outbox.malformed': 'Malformed JSON: {error}',
   'outbox.deliveryFailed': 'Delivery failed',
 
@@ -428,6 +429,8 @@ export const en = {
   'client.chatsFailedCode': 'Failed to list group chats (code {code}): {msg}',
   'client.chatsFailed': 'Failed to list group chats: {msg}',
   'client.fromNote': 'From: {from}',
+  'client.tooLarge':
+    'Not sent: the message is {bytes} bytes, over Feishu\'s limit of {limit} bytes for card and rich text messages. Shorten the body or split it into several reminders.',
   'client.openLink': 'Open Link',
   'client.noDetails': '(No details)',
   'client.badgeUrgent': '[URGENT] ',

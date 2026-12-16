@@ -315,4 +315,13 @@ describe('outbox scanner and CLI helper', () => {
     assert.deepEqual(await readdir(join(dir, 'sent')), ['x.json'])
     assert.equal(dispatched.size, 0)
   })
+
+  test('accepts an optional format: post is kept, card is the default, anything else is invalid', () => {
+    const post = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', format: 'post' })
+    assert.ok(post.ok && post.payload.format === 'post')
+    const card = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', format: 'card' })
+    assert.ok(card.ok && card.payload.format === undefined)
+    const bad = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', format: 'html' })
+    assert.ok(!bad.ok && /format/.test(bad.error))
+  })
 })

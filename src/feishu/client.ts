@@ -1,5 +1,5 @@
-// Feishu / Lark Open API client for sending reminder cards and urgent/phone buzzes, and for
-// listing the group chats the bot is in.
+// Feishu / Lark Open API client for sending reminders (interactive cards or rich text posts) and
+// urgent/phone buzzes, and for listing the group chats the bot is in.
 import type { FeishuChatSummary, FeishuDomain, ReminderLevel, ReminderPayload } from '../shared/protocol'
 import type { FetchLike } from './qr-auth'
 import { defaultTranslate, type Translate } from '../i18n'
@@ -35,6 +35,13 @@ export interface SendReminderResult {
    */
   urgentUnreachable?: boolean
 }
+
+/**
+ * Largest request body Feishu accepts for card and rich text (post) messages: "卡片消息、富文本消息
+ * 请求体最大不能超过 30 KB" (https://open.feishu.cn/document/server-docs/im-v1/message/create;
+ * error 230025 when exceeded). Checked before sending so the record says why, nothing is cut.
+ */
+export const MAX_MESSAGE_BYTES = 30 * 1024
 
 /** Buzz errors that mean "not possible on this message", as opposed to quota or network errors. */
 const URGENT_UNREACHABLE_CODES: ReadonlySet<number> = new Set([230001, 230027, 230052])
@@ -144,6 +151,39 @@ export function buildReminderCard(
     },
     elements
   }
+}
+
+/**
+ * Builds a rich text (post) message: the title, the Markdown body in an `md` paragraph (an `md`
+ * element must be alone in its paragraph), an optional link paragraph, and the sender and notice
+ * as a closing plain text paragraph. Posts have no header colour; urgent levels keep the title badge.
+ */
+export function buildReminderPost(
+  payload: ReminderPayload,
+  t: Translate = defaultTranslate,
+  notice?: string
+): Record<string, unknown> {
+  const content: Record<string, unknown>[][] = [[{ tag: 'md', text: payload.body || t('client.noDetails') }]]
+  if (payload.url && isValidHttpUrl(payload.url)) {
+    content.push([{ tag: 'a', text: t('client.openLink'), href: payload.url }])
+  }
+  const notes: string[] = []
+  if (payload.from && payload.from.trim()) notes.push(t('client.fromNote', { from: payload.from.trim() }))
+  if (notice && notice.trim()) notes.push(notice.trim())
+  if (notes.length > 0) content.push([{ tag: 'text', text: notes.join('\n') }])
+  // One language is enough: Feishu shows it to every reader.
+  return { zh_cn: { title: `${levelBadge(payload.level, t)}${payload.title}`, content } }
+}
+
+/** The `msg_type` and `content` Feishu expects for a reminder in its format. */
+export function buildReminderMessage(
+  payload: ReminderPayload,
+  t: Translate = defaultTranslate,
+  notice?: string
+): { msgType: 'interactive' | 'post'; content: string } {
+  return payload.format === 'post'
+    ? { msgType: 'post', content: JSON.stringify(buildReminderPost(payload, t, notice)) }
+    : { msgType: 'interactive', content: JSON.stringify(buildReminderCard(payload, t, notice)) }
 }
 
 export class FeishuClient {
@@ -414,9 +454,18 @@ export class FeishuClient {
     }
 
     const baseUrl = OPEN_API_BASE_URLS[creds.domain]
-    const card = buildReminderCard(payload, this.t(), options.notice)
+    const message = buildReminderMessage(payload, this.t(), options.notice)
     const chatId = options.chatId?.trim() ?? ''
     const receiveIdType = chatId ? 'chat_id' : 'open_id'
+    const requestBody = JSON.stringify({
+      receive_id: chatId || creds.recipientOpenId,
+      msg_type: message.msgType,
+      content: message.content
+    })
+    const bytes = Buffer.byteLength(requestBody, 'utf8')
+    if (bytes > MAX_MESSAGE_BYTES) {
+      return { status: 'failed', error: this.t()('client.tooLarge', { bytes, limit: MAX_MESSAGE_BYTES }) }
+    }
 
     let messageId: string
     try {
@@ -428,11 +477,7 @@ export class FeishuClient {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json; charset=utf-8'
           },
-          body: JSON.stringify({
-            receive_id: chatId || creds.recipientOpenId,
-            msg_type: 'interactive',
-            content: JSON.stringify(card)
-          })
+          body: requestBody
         }
       )
       const data = await parseJsonResponse(resp, 'send message')
