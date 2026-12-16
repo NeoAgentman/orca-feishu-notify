@@ -8,8 +8,9 @@
 //
 // Each install records a fingerprint (SHA-256) of every file it wrote, per bot. On every start
 // the worker replaces a file whose content still matches its fingerprint with the new version;
-// a file the person edited keeps their content and the guide offers to overwrite it.
-import { createHash } from 'node:crypto'
+// a file the person edited keeps their content and the guide offers to overwrite it. Copies
+// installed before fingerprints existed are checked against the released templates
+// (legacy-skill.ts) instead.
 import { existsSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -18,6 +19,8 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaBotSummary, SkillSnapshot, SkillTarget, SkillTargetStatus } from '../shared/protocol'
 import { writeFileAtomic } from './atomic-write'
 import { cliPath } from './cli-sync'
+import { fingerprint } from './fingerprint'
+import { isUneditedLegacyInstall } from './legacy-skill'
 import { readRulesComparison } from './rules-version'
 
 export const SKILL_NAME = 'feishu-notify'
@@ -166,10 +169,7 @@ export function parseSkillInstalls(raw: unknown): SkillInstallRecords {
   return out
 }
 
-/** SHA-256 of a file's text; line endings are normalised so an editor's CRLF is not an edit. */
-export function fingerprint(text: string): string {
-  return createHash('sha256').update(text.replace(/\r\n/g, '\n'), 'utf8').digest('hex')
-}
+export { fingerprint }
 
 /**
  * - `current`: already the latest content.
@@ -179,14 +179,20 @@ export function fingerprint(text: string): string {
  */
 export type SkillFileState = 'missing' | 'current' | 'unmodified' | 'modified'
 
+/**
+ * `recorded` is the stored fingerprint, or undefined when this bot has no record yet (installed
+ * by 0.4.1 or earlier); then `isLegacy` decides whether the copy is an unedited old install.
+ */
 export function classifySkillFile(
   installed: string | null,
   latest: string,
-  recorded: string | null | undefined
+  recorded: string | null | undefined,
+  isLegacy: (installed: string) => boolean = () => false
 ): SkillFileState {
   if (installed === null) return 'missing'
   if (installed === latest) return 'current'
   if (recorded && fingerprint(installed) === recorded) return 'unmodified'
+  if (recorded === undefined && isLegacy(installed)) return 'unmodified'
   return 'modified'
 }
 
@@ -210,7 +216,11 @@ function classifyAll(
   record: SkillInstallRecord | undefined
 ): FileStates {
   const states = {} as FileStates
-  for (const file of SKILL_FILES) states[file] = classifySkillFile(installed[file], latest[file], record?.files[file])
+  for (const file of SKILL_FILES) {
+    states[file] = classifySkillFile(installed[file], latest[file], record?.files[file], (text) =>
+      isUneditedLegacyInstall(file, text)
+    )
+  }
   return states
 }
 
