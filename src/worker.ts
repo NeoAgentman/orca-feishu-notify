@@ -90,11 +90,13 @@ export function resetWorkerTestOverrides(): void {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  // A second activate in the same process must not leave a first set of connections running.
+  // A second activate in the same process must not leave a first set of connections running,
+  // and must not scan the outbox before the first one has archived the reminder it was sending.
+  let previousStopped: Promise<void> = Promise.resolve()
   if (activeDeactivate) {
     const previous = activeDeactivate
     activeDeactivate = null
-    void previous()
+    previousStopped = Promise.resolve(previous()).catch(() => undefined)
   }
   const overrides = testOverrides
   const nowFn = overrides.nowFn ?? Date.now
@@ -402,16 +404,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     ]).then(() => ctx.broadcast())
   })
 
-  if (!disableTimers) {
-    void Promise.all([refreshTimers(), syncWsConnection(false), refreshAvailableBots(), outbox.syncWatch()]).then(
-      async () => {
-        await outbox.scanNow()
-        await outbox.runCleanupIfDue(true)
-      }
-    )
-  } else {
-    void outbox.syncWatch().then(() => (overrides.scanOnStart ? outbox.scanNow() : undefined))
-  }
+  void previousStopped.then(async () => {
+    if (disposed) return
+    if (!disableTimers) {
+      await Promise.all([refreshTimers(), syncWsConnection(false), refreshAvailableBots(), outbox.syncWatch()])
+      await outbox.scanNow()
+      await outbox.runCleanupIfDue(true)
+    } else {
+      await outbox.syncWatch()
+      if (overrides.scanOnStart) await outbox.scanNow()
+    }
+  })
 
   const shutdownWaitMs = overrides.shutdownWaitMs ?? SHUTDOWN_WAIT_MS
   activeDeactivate = async () => {

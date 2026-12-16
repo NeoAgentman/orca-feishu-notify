@@ -1082,3 +1082,102 @@ describe('Feishu Notify worker wake-up event', () => {
     assert.deepEqual(activeWorker.refusals, [])
   })
 })
+
+describe('Feishu Notify worker activated twice', () => {
+  test('a second activate waits for the first to stop: one watch, one connection, no reminder sent twice', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-twice-'))
+    tempDirs.push(outboxDir)
+    let sendCount = 0
+    let release: () => void = () => {}
+    const firstSendHeld = new Promise<void>((r) => {
+      release = r
+    })
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_t', expire: 7200 })
+      if (url.includes('/callback/ws/endpoint')) {
+        return jsonResp({ code: 0, data: { URL: 'wss://example.invalid/ws?service_id=1' } })
+      }
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sendCount++
+        if (sendCount === 1) await firstSendHeld
+        return jsonResp({ code: 0, data: { message_id: `om_t${sendCount}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    const sockets: { closed: boolean }[] = []
+    const createWebSocket = () => {
+      const socket = {
+        readyState: 0,
+        binaryType: 'arraybuffer',
+        closed: false,
+        send() {},
+        close() {
+          socket.closed = true
+          socket.readyState = 3
+        },
+        addEventListener() {}
+      }
+      sockets.push(socket)
+      return socket
+    }
+    const watches: { closed: boolean }[] = []
+    const outboxWatchFn: WatchFn = () => {
+      const w = {
+        closed: false,
+        close() {
+          w.closed = true
+        },
+        on() {
+          return w
+        }
+      }
+      watches.push(w)
+      return w
+    }
+    const waitFor = async (check: () => Promise<boolean> | boolean) => {
+      const deadline = Date.now() + 3000
+      while (Date.now() < deadline) {
+        if (await check()) return
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      throw new Error('Timed out')
+    }
+    await writeFile(join(outboxDir, 'a.json'), JSON.stringify({ level: 'normal', title: 'A', body: 'x' }), 'utf8')
+    await writeFile(join(outboxDir, 'b.json'), JSON.stringify({ level: 'normal', title: 'B', body: 'x' }), 'utf8')
+
+    setWorkerTestOverrides({
+      fetchFn,
+      createWebSocket,
+      disableTimers: true,
+      enableOutboxWatch: true,
+      outboxWatchFn,
+      scanOnStart: true,
+      startLongConnection: true
+    })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_twice_app',
+        [SECRET_KEYS.appSecret]: 'sec_twice_secret'
+      },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } },
+      settings: { outboxDir }
+    })
+    const first = await mountWorker(workerModule, { host })
+    await first.request('ws.reconnect')
+    await waitFor(() => sendCount === 1 && sockets.length === 1)
+
+    // Activated again in the same process while the first instance is still sending a.json.
+    activeWorker = await mountWorker(workerModule, { host })
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(sendCount, 1)
+    release()
+    await waitFor(async () => (await readdir(join(outboxDir, 'sent')).catch((): string[] => [])).length === 2)
+    await activeWorker.request('ws.reconnect')
+    await waitFor(() => sockets.filter((s) => !s.closed).length === 1)
+
+    assert.equal(sendCount, 2)
+    assert.equal(watches.filter((w) => !w.closed).length, 1)
+    assert.equal(sockets.filter((s) => !s.closed).length, 1)
+  })
+})
