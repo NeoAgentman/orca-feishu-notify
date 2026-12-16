@@ -2,7 +2,7 @@
 import { assert, describe, test } from 'orca/testing'
 import type { FeishuClient, FeishuCredentials } from '../feishu/client'
 import { translator, type Lang } from '../i18n'
-import type { DeliveryRecord } from '../shared/protocol'
+import type { DeliveryRecord, ReplyRecord } from '../shared/protocol'
 import { STORAGE_KEYS, parseCardMap, type TrackedNeedsYouCard } from '../store/store'
 import type { WorkerContext } from '../worker/context'
 import type { DeliveryService } from '../worker/deliveries'
@@ -29,6 +29,7 @@ interface PollerHarness {
 function createHarness(opts: {
   execOrca: ExecOrcaFn
   initialCards?: unknown
+  initialReplyHistory?: ReplyRecord[]
   selectedBots?: string[]
   lang?: Lang
   now?: number
@@ -36,6 +37,9 @@ function createHarness(opts: {
   const storage = new Map<string, unknown>()
   if (opts.initialCards !== undefined) {
     storage.set(STORAGE_KEYS.cardMap, opts.initialCards)
+  }
+  if (opts.initialReplyHistory !== undefined) {
+    storage.set(STORAGE_KEYS.replyHistory, opts.initialReplyHistory)
   }
   const sentCards: Array<{ messageId: string; card: Record<string, unknown> }> = []
   const updatedCards: Array<{ messageId: string; card: Record<string, unknown> }> = []
@@ -525,5 +529,108 @@ describe('NeedsYouPoller tracked card reconciliation', () => {
     // Subsequent poll must not retry anymore
     await harness.poller.poll()
     assert.equal(harness.updatedCards.length, MAX_CARD_UPDATE_FAILURES)
+  })
+
+  test('treats a pre-upgrade card with askEventIds as replied when reply history matches', async () => {
+    const showCalls: string[] = []
+    const harness = createHarness({
+      initialCards: [
+        {
+          messageId: 'om_pre_upgrade_ask',
+          itemNumber: 61,
+          botName: 'Assistant',
+          title: 'Pre-upgrade ask',
+          askEventIds: ['e61'],
+          createdAt: 1_700_000_000_000
+        }
+      ],
+      initialReplyHistory: [
+        {
+          id: 'r1',
+          timestamp: 1_700_000_005_000,
+          itemNumber: 61,
+          askEventId: 'e61',
+          answer: 'Yes',
+          source: 'button',
+          status: 'replied'
+        }
+      ],
+      execOrca: async (args) => {
+        if (args[1] === 'item' && args[2] === 'list') {
+          return JSON.stringify({ ok: true, result: { items: [] } })
+        }
+        if (args[1] === 'item' && args[2] === 'show') {
+          showCalls.push(args[3])
+        }
+        return JSON.stringify({
+          ok: true,
+          result: { item: { uid: 'u61', number: 61, title: 'Pre-upgrade ask', status: 'done' }, events: [] }
+        })
+      }
+    })
+
+    await harness.poller.poll()
+    assert.equal(showCalls.length, 0)
+    assert.equal(harness.updatedCards.length, 0)
+    const stored = parseCardMap(harness.storage.get(STORAGE_KEYS.cardMap))
+    assert.equal(stored[0].closedReason, 'replied')
+    assert.ok(typeof stored[0].closedAt === 'number')
+  })
+
+  test('treats a pre-upgrade comment-only card as replied only when reply falls before the next card for the same item', async () => {
+    const showCalls: string[] = []
+    const harness = createHarness({
+      initialCards: [
+        {
+          messageId: 'om_comment_round1',
+          itemNumber: 62,
+          botName: 'Assistant',
+          title: 'Comment-only item',
+          askEventIds: [],
+          createdAt: 1_700_000_000_000
+        },
+        {
+          messageId: 'om_comment_round2',
+          itemNumber: 62,
+          botName: 'Assistant',
+          title: 'Comment-only item',
+          askEventIds: [],
+          createdAt: 1_700_000_010_000
+        }
+      ],
+      initialReplyHistory: [
+        {
+          id: 'r1',
+          timestamp: 1_700_000_005_000,
+          itemNumber: 62,
+          answer: 'Proceed',
+          source: 'quote',
+          status: 'replied'
+        }
+      ],
+      execOrca: async (args) => {
+        if (args[1] === 'item' && args[2] === 'list') {
+          return JSON.stringify({ ok: true, result: { items: [] } })
+        }
+        if (args[1] === 'item' && args[2] === 'show') {
+          showCalls.push(args[3])
+        }
+        return JSON.stringify({
+          ok: true,
+          result: { item: { uid: 'u62', number: 62, title: 'Comment-only item', status: 'done' }, events: [] }
+        })
+      }
+    })
+
+    await harness.poller.poll()
+    // Round 1 matched the reply at +5s (between round 1 and round 2) -> closed as replied without updating Feishu
+    // Round 2 had no reply at/after +10s -> queried and updated as handled_in_orca
+    assert.deepEqual(showCalls, ['62'])
+    assert.equal(harness.updatedCards.length, 1)
+    assert.equal(harness.updatedCards[0].messageId, 'om_comment_round2')
+
+    const stored = parseCardMap(harness.storage.get(STORAGE_KEYS.cardMap))
+    assert.equal(stored.find((c) => c.messageId === 'om_comment_round1')?.closedReason, 'replied')
+    assert.equal(stored.find((c) => c.messageId === 'om_comment_round2')?.closedReason, 'handled_in_orca')
   })
 })

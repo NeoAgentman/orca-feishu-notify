@@ -3,7 +3,7 @@
 // once their item is handled in Orca, replaced by a newer question, or deleted.
 import { randomUUID } from 'node:crypto'
 import type { FeishuClient, FeishuCredentials } from '../feishu/client'
-import type { DeliveryRecord } from '../shared/protocol'
+import type { DeliveryRecord, ReplyRecord } from '../shared/protocol'
 import {
   STORAGE_KEYS,
   findTrackedCard,
@@ -13,6 +13,7 @@ import {
   markDeduped,
   parseCardMap,
   parseDedupeMap,
+  parseReplyHistory,
   recordCardUpdateFailure,
   upsertTrackedCard,
   type TrackedNeedsYouCard
@@ -46,6 +47,33 @@ type ItemShowResult =
   | { status: 'ok'; detail: OrcaItemDetail }
   | { status: 'not_found' }
   | { status: 'error'; error: string }
+
+function wasRepliedInHistory(
+  card: TrackedNeedsYouCard,
+  allCards: readonly TrackedNeedsYouCard[],
+  replyHistory: readonly ReplyRecord[]
+): boolean {
+  const repliedForItem = replyHistory.filter(
+    (r) => r.status === 'replied' && r.itemNumber === card.itemNumber
+  )
+  if (repliedForItem.length === 0) return false
+
+  if (card.askEventIds.length > 0) {
+    return repliedForItem.some(
+      (r) => typeof r.askEventId === 'string' && card.askEventIds.includes(r.askEventId)
+    )
+  }
+
+  if (card.createdAt <= 0) return false
+  let nextCreatedAt = Number.POSITIVE_INFINITY
+  for (const other of allCards) {
+    if (other.messageId === card.messageId || other.itemNumber !== card.itemNumber) continue
+    if (other.createdAt > card.createdAt && other.createdAt < nextCreatedAt) {
+      nextCreatedAt = other.createdAt
+    }
+  }
+  return repliedForItem.some((r) => r.timestamp >= card.createdAt && r.timestamp < nextCreatedAt)
+}
 
 function evaluateTrackedCard(
   card: TrackedNeedsYouCard,
@@ -265,13 +293,27 @@ export class NeedsYouPoller {
     sentThisPoll: ReadonlySet<string>
   ): Promise<void> {
     const { ctx } = this
-    const initialCards = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
+    const [rawCards, rawReplyHistory] = await Promise.all([
+      ctx.orca.storage.get(STORAGE_KEYS.cardMap),
+      ctx.orca.storage.get(STORAGE_KEYS.replyHistory)
+    ])
+    const initialCards = parseCardMap(rawCards)
     const openCards = initialCards.filter((card) => !isCardClosed(card) && !sentThisPoll.has(card.messageId))
     if (openCards.length === 0) return
+    const replyHistory = parseReplyHistory(rawReplyHistory)
 
     for (const card of openCards) {
       if (ctx.isDisposed()) return
       const now = ctx.nowFn()
+      if (wasRepliedInHistory(card, initialCards, replyHistory)) {
+        const latestMap = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
+        const latest = findTrackedCard(latestMap, card.messageId)
+        if (latest && !isCardClosed(latest)) {
+          await ctx.orca.storage.set(STORAGE_KEYS.cardMap, markCardClosed(latestMap, card.messageId, 'replied', now))
+          ctx.log(`[needs-you] Marked legacy card for #${card.itemNumber} (${card.messageId}) as replied from history`)
+        }
+        continue
+      }
       if (card.createdAt > 0 && now - card.createdAt > TRACKED_CARD_MAX_AGE_MS) {
         const latestMap = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
         const latest = findTrackedCard(latestMap, card.messageId)
