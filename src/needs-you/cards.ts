@@ -1,8 +1,8 @@
 // Builds the Feishu interactive cards for Needs you items (one button group per unanswered ask)
 // and the "replied" card that replaces it after an answer is written back to Orca.
 import { createHash } from 'node:crypto'
-import { defaultTranslate, type Translate } from '../i18n'
-import { CARD_ACTION_KIND, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
+import { defaultTranslate, type MessageKey, type Translate } from '../i18n'
+import { CARD_ACTION_KIND, normalizeItemStatus, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
 
 /** Longest bot comment shown on a card; Orca keeps the full text. */
 const MAX_COMMENT_CHARS = 1500
@@ -129,6 +129,113 @@ export function buildNeedsYouCard(
       title: { tag: 'plain_text', content: title }
     },
     elements
+  }
+}
+
+export type ClosedCardParams =
+  | {
+      reason: 'handled_in_orca'
+      botName: string
+      itemNumber: number
+      title: string
+      status: string
+      answer?: string
+    }
+  | {
+      reason: 'superseded'
+      botName: string
+      itemNumber: number
+      title: string
+      answer?: string
+    }
+  | {
+      reason: 'not_found'
+      botName: string
+      itemNumber: number
+      title: string
+    }
+
+const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
+  in_progress: 'card.status.in_progress',
+  done: 'card.status.done',
+  closed: 'card.status.closed',
+  cancelled: 'card.status.cancelled',
+  canceled: 'card.status.cancelled',
+  waiting: 'card.status.waiting',
+  todo: 'card.status.todo',
+  open: 'card.status.open',
+  needs_you: 'card.status.needs_you'
+}
+
+function formatItemStatus(status: string, t: Translate): string {
+  const norm = normalizeItemStatus(status)
+  const key = STATUS_LABEL_KEYS[norm]
+  if (key) return t(key)
+  return status.trim() || '-'
+}
+
+function truncateCardText(text: string): string {
+  const trimmed = text.trim()
+  if (trimmed.length <= MAX_COMMENT_CHARS) return trimmed
+  return `${trimmed.slice(0, MAX_COMMENT_CHARS - 1)}…`
+}
+
+/**
+ * Builds the replacement card when a tracked Needs you card is no longer active in Orca
+ * (handled in Orca, question answered/replaced, or item deleted). Never includes action buttons.
+ */
+export function buildClosedNeedsYouCard(
+  params: ClosedCardParams,
+  t: Translate = defaultTranslate
+): Record<string, unknown> {
+  let headerTitle: string
+  let note: string
+  const lines: string[] = []
+
+  if (params.reason === 'handled_in_orca') {
+    headerTitle = t('card.handledTitle', { n: params.itemNumber, title: params.title })
+    lines.push(t('card.handledStatus', { status: formatItemStatus(params.status, t) }))
+    if (params.answer?.trim()) {
+      lines.push(t('card.handledAnswer', { answer: truncateCardText(params.answer) }))
+    }
+    note = t('card.handledNote', { bot: params.botName })
+  } else if (params.reason === 'superseded') {
+    headerTitle = t('card.supersededTitle', { n: params.itemNumber, title: params.title })
+    lines.push(t('card.supersededBody'))
+    if (params.answer?.trim()) {
+      lines.push(t('card.handledAnswer', { answer: truncateCardText(params.answer) }))
+    }
+    note = t('card.supersededNote', { bot: params.botName })
+  } else {
+    headerTitle = t('card.notFoundTitle', { n: params.itemNumber, title: params.title })
+    lines.push(t('card.notFoundBody', { n: params.itemNumber }))
+    note = t('card.notFoundNote', { bot: params.botName })
+  }
+
+  return {
+    config: { wide_screen_mode: true },
+    header: {
+      template: 'grey',
+      title: {
+        tag: 'plain_text',
+        content: headerTitle
+      }
+    },
+    elements: [
+      {
+        tag: 'markdown',
+        content: lines.join('\n\n')
+      },
+      {
+        tag: 'note',
+        elements: [
+          {
+            tag: 'plain_text',
+            content: note
+          }
+        ]
+      }
+    ]
   }
 }
 

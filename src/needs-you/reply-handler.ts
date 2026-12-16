@@ -27,6 +27,7 @@ export interface ReplyHandlerDeps {
   getRecipientOpenId: () => Promise<string>
   getSelectedBots: () => Promise<string[]>
   findTrackedCard: (messageId: string) => Promise<TrackedNeedsYouCard | undefined>
+  markCardReplied?: (messageId: string) => Promise<void>
   updateCard: (messageId: string, card: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>
   recordReply: (record: ReplyRecord) => Promise<void>
   execOrca: ExecOrcaFn
@@ -337,6 +338,7 @@ export class NeedsYouReplyHandler {
         if (!upd.ok) {
           this.deps.log?.(`[reply] Card update warning for #${input.itemNumber}: ${upd.error ?? ''}`)
         }
+        await this.deps.markCardReplied?.(input.cardMessageId)
       }
 
       await this.deps.recordReply({

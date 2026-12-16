@@ -1,22 +1,105 @@
-// Polls the selected Orca bots for Needs you items and sends one interactive card per new item
-// (deduplicated per item and set of unanswered asks). Sent cards are tracked so that button
-// clicks and quoted replies from Feishu can be matched back to the item.
+// Polls the selected Orca bots for Needs you items, sends one interactive card per new item
+// (deduplicated per item and set of unanswered asks), and updates open tracked cards in place
+// once their item is handled in Orca, replaced by a newer question, or deleted.
 import { randomUUID } from 'node:crypto'
-import type { FeishuClient } from '../feishu/client'
+import type { FeishuClient, FeishuCredentials } from '../feishu/client'
 import type { DeliveryRecord } from '../shared/protocol'
 import {
   STORAGE_KEYS,
+  findTrackedCard,
+  isCardClosed,
   isDeduped,
+  markCardClosed,
   markDeduped,
   parseCardMap,
   parseDedupeMap,
-  upsertTrackedCard
+  recordCardUpdateFailure,
+  upsertTrackedCard,
+  type TrackedNeedsYouCard
 } from '../store/store'
 import type { WorkerContext } from '../worker/context'
 import { errorMessage } from '../worker/context'
 import type { DeliveryService } from '../worker/deliveries'
-import { buildNeedsYouCard, buildNeedsYouDedupeKey, needsYouTitle } from './cards'
-import { fetchItemDetail, fetchNeedsYouItems, type ExecOrcaFn, type OrcaItemDetail } from './orca-cli'
+import {
+  buildClosedNeedsYouCard,
+  buildNeedsYouCard,
+  buildNeedsYouDedupeKey,
+  needsYouTitle,
+  type ClosedCardParams
+} from './cards'
+import {
+  extractOwnerAnswer,
+  fetchItemDetail,
+  fetchNeedsYouItems,
+  isNeedsYouStatus,
+  type ExecOrcaFn,
+  type OrcaItemDetail
+} from './orca-cli'
+
+/** Tracked cards older than 30 days stop being checked and are closed without updating Feishu. */
+export const TRACKED_CARD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Consecutive Feishu updateCard failures before giving up on a tracked card. */
+export const MAX_CARD_UPDATE_FAILURES = 5
+
+type ItemShowResult =
+  | { status: 'ok'; detail: OrcaItemDetail }
+  | { status: 'not_found' }
+  | { status: 'error'; error: string }
+
+function evaluateTrackedCard(
+  card: TrackedNeedsYouCard,
+  result: ItemShowResult
+): ClosedCardParams | null {
+  if (result.status === 'error') return null
+  if (result.status === 'not_found') {
+    return {
+      reason: 'not_found',
+      botName: card.botName,
+      itemNumber: card.itemNumber,
+      title: card.title
+    }
+  }
+  const { detail } = result
+  const title = detail.item.title || card.title
+  if (!isNeedsYouStatus(detail.item.status)) {
+    const answer = extractOwnerAnswer(detail.events, card.askEventIds, card.needsYouEventId)
+    return {
+      reason: 'handled_in_orca',
+      botName: card.botName,
+      itemNumber: card.itemNumber,
+      title,
+      status: detail.item.status,
+      ...(answer ? { answer } : {})
+    }
+  }
+
+  if (card.askEventIds.length > 0) {
+    const stillOpen = detail.pendingAsks.some((a) => card.askEventIds.includes(a.askEventId))
+    if (stillOpen) return null
+    const answer = extractOwnerAnswer(detail.events, card.askEventIds, card.needsYouEventId)
+    return {
+      reason: 'superseded',
+      botName: card.botName,
+      itemNumber: card.itemNumber,
+      title,
+      ...(answer ? { answer } : {})
+    }
+  }
+
+  if (card.needsYouEventId && detail.needsYouEventId && card.needsYouEventId !== detail.needsYouEventId) {
+    const answer = extractOwnerAnswer(detail.events, card.askEventIds, card.needsYouEventId)
+    return {
+      reason: 'superseded',
+      botName: card.botName,
+      itemNumber: card.itemNumber,
+      title,
+      ...(answer ? { answer } : {})
+    }
+  }
+
+  return null
+}
 
 export class NeedsYouPoller {
   private polling: Promise<void> | null = null
@@ -70,9 +153,29 @@ export class NeedsYouPoller {
         this.readSelectedBots(),
         ctx.readCredentials()
       ])
-      if (!needsYouEnabled || selectedBots.length === 0 || !creds) return
+      if (!needsYouEnabled || !creds) return
 
       this.lastError = undefined
+      const itemDetailCache = new Map<number, ItemShowResult>()
+      const sentThisPoll = new Set<string>()
+
+      const loadItemDetail = async (itemNumber: number): Promise<ItemShowResult> => {
+        const cached = itemDetailCache.get(itemNumber)
+        if (cached) return cached
+        try {
+          const detail = await fetchItemDetail(itemNumber, this.execOrca)
+          const res: ItemShowResult = detail ? { status: 'ok', detail } : { status: 'not_found' }
+          itemDetailCache.set(itemNumber, res)
+          return res
+        } catch (err) {
+          const msg = errorMessage(err)
+          ctx.log(`[needs-you] item show #${itemNumber} failed: ${msg}`)
+          const res: ItemShowResult = { status: 'error', error: msg }
+          itemDetailCache.set(itemNumber, res)
+          return res
+        }
+      }
+
       for (const botName of selectedBots) {
         let items
         try {
@@ -91,11 +194,8 @@ export class NeedsYouPoller {
           if (ctx.isDisposed()) return
           let detail: OrcaItemDetail | null = null
           if (typeof listItem.number === 'number' && listItem.number > 0) {
-            try {
-              detail = await fetchItemDetail(listItem.number, this.execOrca)
-            } catch (err) {
-              ctx.log(`[needs-you] item show #${listItem.number} failed: ${errorMessage(err)}`)
-            }
+            const shown = await loadItemDetail(listItem.number)
+            if (shown.status === 'ok') detail = shown.detail
           }
           const item = detail?.item ?? listItem
           const pendingAsks = detail?.pendingAsks ?? []
@@ -122,6 +222,7 @@ export class NeedsYouPoller {
           }
 
           if (result.status === 'sent' && result.messageId) {
+            sentThisPoll.add(result.messageId)
             await ctx.orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, dedupeKey, now))
             if (typeof item.number === 'number' && item.number > 0) {
               const existingMap = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
@@ -133,7 +234,8 @@ export class NeedsYouPoller {
                   botName,
                   title: item.title,
                   askEventIds: pendingAsks.map((a) => a.askEventId),
-                  createdAt: now
+                  createdAt: now,
+                  ...(detail?.needsYouEventId ? { needsYouEventId: detail.needsYouEventId } : {})
                 })
               )
             }
@@ -146,10 +248,80 @@ export class NeedsYouPoller {
           await ctx.broadcast()
         }
       }
+
+      if (!ctx.isDisposed()) {
+        await this.reconcileTrackedCards(creds, loadItemDetail, sentThisPoll)
+      }
     } catch (err) {
       this.lastError = errorMessage(err)
       ctx.log(`[needs-you] Poll error: ${this.lastError}`)
       await ctx.broadcast()
+    }
+  }
+
+  private async reconcileTrackedCards(
+    creds: FeishuCredentials,
+    loadItemDetail: (itemNumber: number) => Promise<ItemShowResult>,
+    sentThisPoll: ReadonlySet<string>
+  ): Promise<void> {
+    const { ctx } = this
+    const initialCards = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
+    const openCards = initialCards.filter((card) => !isCardClosed(card) && !sentThisPoll.has(card.messageId))
+    if (openCards.length === 0) return
+
+    for (const card of openCards) {
+      if (ctx.isDisposed()) return
+      const now = ctx.nowFn()
+      if (card.createdAt > 0 && now - card.createdAt > TRACKED_CARD_MAX_AGE_MS) {
+        const latestMap = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
+        const latest = findTrackedCard(latestMap, card.messageId)
+        if (latest && !isCardClosed(latest)) {
+          await ctx.orca.storage.set(STORAGE_KEYS.cardMap, markCardClosed(latestMap, card.messageId, 'expired', now))
+          ctx.log(`[needs-you] Stopped tracking expired card for #${card.itemNumber} (${card.messageId})`)
+        }
+        continue
+      }
+
+      const shown = await loadItemDetail(card.itemNumber)
+      const closedParams = evaluateTrackedCard(card, shown)
+      if (!closedParams) continue
+
+      const preMap = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
+      const preCard = findTrackedCard(preMap, card.messageId)
+      if (!preCard || isCardClosed(preCard)) continue
+
+      const replacement = buildClosedNeedsYouCard(closedParams, ctx.t())
+      const upd = await this.feishu.updateCard(creds, card.messageId, replacement)
+      const finishNow = ctx.nowFn()
+
+      const postMap = parseCardMap(await ctx.orca.storage.get(STORAGE_KEYS.cardMap))
+      const postCard = findTrackedCard(postMap, card.messageId)
+      if (!postCard || isCardClosed(postCard)) continue
+
+      if (upd.ok) {
+        await ctx.orca.storage.set(
+          STORAGE_KEYS.cardMap,
+          markCardClosed(postMap, card.messageId, closedParams.reason, finishNow)
+        )
+        ctx.log(`[needs-you] Updated card for #${card.itemNumber} (${card.messageId}): ${closedParams.reason}`)
+      } else {
+        const { list, failures, gaveUp } = recordCardUpdateFailure(
+          postMap,
+          card.messageId,
+          MAX_CARD_UPDATE_FAILURES,
+          finishNow
+        )
+        await ctx.orca.storage.set(STORAGE_KEYS.cardMap, list)
+        if (gaveUp) {
+          ctx.log(
+            `[needs-you] Gave up updating card for #${card.itemNumber} (${card.messageId}) after ${failures} failures: ${upd.error ?? ''}`
+          )
+        } else {
+          ctx.log(
+            `[needs-you] Failed to update card for #${card.itemNumber} (${card.messageId}) (attempt ${failures}/${MAX_CARD_UPDATE_FAILURES}): ${upd.error ?? ''}`
+          )
+        }
+      }
     }
   }
 }

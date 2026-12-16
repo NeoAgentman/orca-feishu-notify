@@ -28,6 +28,7 @@ import {
   SECRET_KEYS,
   STORAGE_KEYS,
   findTrackedCard,
+  markCardClosed,
   parseCardMap,
   parseHistory,
   parseReplyHistory,
@@ -229,6 +230,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     getSelectedBots: readSelectedBots,
     findTrackedCard: async (messageId) =>
       findTrackedCard(parseCardMap(await orca.storage.get(STORAGE_KEYS.cardMap)), messageId),
+    markCardReplied: async (messageId) => {
+      const existing = parseCardMap(await orca.storage.get(STORAGE_KEYS.cardMap))
+      if (!findTrackedCard(existing, messageId)) return
+      await orca.storage.set(STORAGE_KEYS.cardMap, markCardClosed(existing, messageId, 'replied', nowFn()))
+    },
     updateCard: async (messageId, card) => {
       const { creds } = await ctx.readCredentials()
       if (!creds) return { ok: false, error: 'Not configured' }

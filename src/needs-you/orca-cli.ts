@@ -43,6 +43,8 @@ export interface OrcaPendingAsk {
 export interface OrcaItemDetail {
   item: OrcaBotItem
   pendingAsks: OrcaPendingAsk[]
+  /** Raw item events from `orca bot item show`, used to extract owner answers. */
+  events?: readonly unknown[]
   /** Id of the latest status event that moved the item into Needs you (starts a round). */
   needsYouEventId?: string
   /** The bot's latest comment in the current Needs you round, for cards without a question. */
@@ -139,6 +141,29 @@ function isLeavingNeedsYou(ev: Record<string, unknown>): boolean {
   return isNeedsYouStatus(String(ev.data.from ?? '')) && !isNeedsYouStatus(String(ev.data.to ?? ''))
 }
 
+function isEnteringNeedsYou(ev: Record<string, unknown>): boolean {
+  if (ev.kind !== 'status' || !isRecord(ev.data)) return false
+  return isNeedsYouStatus(String(ev.data.to ?? ''))
+}
+
+function isItemNotFoundCode(code: string | undefined): boolean {
+  return code === 'not_found' || code === 'item_not_found'
+}
+
+function isItemNotFoundError(err: unknown): boolean {
+  if (isItemNotFoundCode(describeOrcaFailure(err).code)) return true
+  const stdout = (err as { stdout?: unknown } | null)?.stdout
+  if (typeof stdout === 'string' && stdout.trim()) {
+    try {
+      const parsed = JSON.parse(stdout) as { ok?: boolean; error?: { code?: string } }
+      if (parsed.ok === false && isItemNotFoundCode(parsed.error?.code)) return true
+    } catch {
+      // Non-JSON stdout
+    }
+  }
+  return false
+}
+
 /**
  * Index of the first event of the current Needs you round: everything after the last status
  * change that left Needs you. Questions asked before that were closed by the move, answered or not.
@@ -198,6 +223,95 @@ export function findNeedsYouEventId(events: unknown): string | undefined {
     if (isNeedsYouStatus(String(ev.data.to ?? '')) && typeof ev.id === 'string' && ev.id.trim()) {
       return ev.id.trim()
     }
+  }
+  return undefined
+}
+
+/**
+ * Extracts the owner's answer from `orca bot item show` events for a previously sent card:
+ * 1. Latest event explicitly answering one of `askEventIds` (`data.answers`) with non-empty text.
+ * 2. Otherwise, the latest owner comment (`actor.kind === 'owner'`) after the card's anchor event
+ *    (latest ask in `askEventIds`, or `needsYouEventId`, or the latest move into Needs you) and
+ *    before the next Needs you round or newer ask.
+ */
+export function extractOwnerAnswer(
+  events: unknown,
+  askEventIds: readonly string[],
+  needsYouEventId?: string
+): string | undefined {
+  if (!Array.isArray(events) || events.length === 0) return undefined
+
+  const askSet = new Set(askEventIds.map((id) => id.trim()).filter(Boolean))
+  if (askSet.size > 0) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i]
+      if (!isRecord(ev) || !isRecord(ev.data)) continue
+      if (isRecord(ev.actor) && typeof ev.actor.kind === 'string' && ev.actor.kind !== 'owner') continue
+      const answers = typeof ev.data.answers === 'string' ? ev.data.answers.trim() : ''
+      if (!answers || !askSet.has(answers)) continue
+      const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : ''
+      if (text) return text
+    }
+  }
+
+  let anchorIdx = -1
+  if (askSet.size > 0) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i]
+      if (isRecord(ev) && typeof ev.id === 'string' && askSet.has(ev.id.trim())) {
+        anchorIdx = i
+        break
+      }
+    }
+  }
+  if (anchorIdx < 0 && needsYouEventId) {
+    const target = needsYouEventId.trim()
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i]
+      if (isRecord(ev) && typeof ev.id === 'string' && ev.id.trim() === target) {
+        anchorIdx = i
+        break
+      }
+    }
+  }
+  if (anchorIdx < 0 && askSet.size === 0) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i]
+      if (isRecord(ev) && isEnteringNeedsYou(ev)) {
+        anchorIdx = i
+        break
+      }
+    }
+  }
+  if (anchorIdx < 0) return undefined
+
+  let endIdx = events.length
+  let sawLeave = false
+  const anchor = events[anchorIdx]
+  const anchorIsEnter = isRecord(anchor) && isEnteringNeedsYou(anchor)
+  for (let i = anchorIdx + 1; i < events.length; i++) {
+    const ev = events[i]
+    if (!isRecord(ev)) continue
+    if (isLeavingNeedsYou(ev)) {
+      sawLeave = true
+      continue
+    }
+    if ((sawLeave || anchorIsEnter) && isEnteringNeedsYou(ev)) {
+      endIdx = i
+      break
+    }
+    if (askSet.size > 0 && parseAskEvent(ev) !== null) {
+      endIdx = i
+      break
+    }
+  }
+
+  for (let i = endIdx - 1; i > anchorIdx; i--) {
+    const ev = events[i]
+    if (!isRecord(ev) || ev.kind !== 'commented' || !isRecord(ev.data)) continue
+    if (!isRecord(ev.actor) || ev.actor.kind !== 'owner') continue
+    const text = typeof ev.data.text === 'string' ? ev.data.text.trim() : ''
+    if (text) return text
   }
   return undefined
 }
@@ -265,13 +379,20 @@ export async function fetchItemDetail(
   execOrca: ExecOrcaFn = defaultExecOrca
 ): Promise<OrcaItemDetail | null> {
   if (!Number.isInteger(itemNumber) || itemNumber <= 0) return null
-  const stdout = await execOrca(['bot', 'item', 'show', String(itemNumber), '--json'])
+  let stdout: string
+  try {
+    stdout = await execOrca(['bot', 'item', 'show', String(itemNumber), '--json'])
+  } catch (err) {
+    if (isItemNotFoundError(err)) return null
+    throw err
+  }
   const parsed = JSON.parse(stdout) as {
     ok?: boolean
     error?: { message?: string; code?: string }
     result?: { item?: unknown; events?: unknown }
   }
   if (!parsed.ok) {
+    if (isItemNotFoundCode(parsed.error?.code)) return null
     throw new Error(parsed.error?.message || parsed.error?.code || `orca bot item show ${itemNumber} failed`)
   }
   if (!isRecord(parsed.result) || !isRecord(parsed.result.item)) return null
@@ -282,6 +403,7 @@ export async function fetchItemDetail(
   return {
     item,
     pendingAsks: extractPendingAsks(events),
+    ...(Array.isArray(events) ? { events } : {}),
     ...(needsYouEventId ? { needsYouEventId } : {}),
     ...(needsYouComment ? { needsYouComment } : {})
   }

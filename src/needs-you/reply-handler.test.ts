@@ -162,6 +162,7 @@ describe('Needs-you interactive cards and secure reply handler', () => {
   test('button click validates owner open_id, bot allowlist, writes back once (idempotent), and updates card', async () => {
     const orcaCalls: Array<readonly string[]> = []
     const cardUpdates: Array<{ messageId: string; card: Record<string, unknown> }> = []
+    const markedReplied: string[] = []
     const replies: ReplyRecord[] = []
     const logs: string[] = []
 
@@ -169,6 +170,9 @@ describe('Needs-you interactive cards and secure reply handler', () => {
       getRecipientOpenId: async () => 'ou_owner',
       getSelectedBots: async () => ['Assistant'],
       findTrackedCard: async () => undefined,
+      markCardReplied: async (messageId) => {
+        markedReplied.push(messageId)
+      },
       updateCard: async (messageId, card) => {
         cardUpdates.push({ messageId, card })
         return { ok: true }
@@ -251,6 +255,7 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     assert.equal(cardUpdates.length, 1)
     assert.equal(cardUpdates[0].messageId, 'om_card_1')
     assert.equal((cardUpdates[0].card.header as { template: string }).template, 'green')
+    assert.deepEqual(markedReplied, ['om_card_1'])
     assert.equal(replies.length, 1)
     assert.equal(replies[0].answer, 'Singapore')
     assert.equal(replies[0].status, 'replied')
