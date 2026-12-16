@@ -1,6 +1,6 @@
 {
   "name": "orca-feishu-notify",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "description": "Orca plugin: send important reminders to yourself on Feishu / Lark and answer Orca Needs you items from Feishu.",
   "license": "MIT",

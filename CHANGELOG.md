@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-16
+
 ### Added
 
 - **Rich text reminders.** A reminder can be sent as a Feishu rich text message (`post`) instead of a card: set `"format": "post"` in the outbox JSON. The title stays the title, the body's Markdown is sent as one Markdown paragraph, the link as a link paragraph, and the sender or route note as a closing line. It reads like a normal chat message, which suits long content and daily reports. Groups (`to`), the direct-chat fallback and urgent or phone buzzes work as for cards. Cards stay the default.
@@ -114,7 +116,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.1...v0.4.0
