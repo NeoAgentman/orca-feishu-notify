@@ -165,6 +165,32 @@ describe('outbox scanner and CLI helper', () => {
     })
   })
 
+  test('bin/notify.ts --format post writes the format; card stays the default and is not written', async () => {
+    const dir = await makeTempDir()
+    const cliPath = resolve('bin/notify.ts')
+    const run = async (...extra: string[]) => {
+      const { stdout } = await execFileAsync(process.execPath, [cliPath, '--title', 'T', '--body', 'B', '--outbox', dir, ...extra])
+      return JSON.parse(await readFile(stdout.trim(), 'utf8')) as Record<string, string>
+    }
+    assert.equal((await run('--format', 'post', '--to', 'ci')).format, 'post')
+    assert.equal((await run('--format', 'card')).format, undefined)
+    assert.equal((await run()).format, undefined)
+    await assert.rejects(() => run('--format', 'html'), /Invalid --format "html"/)
+  })
+
+  test('bin/notify.ts refuses a message over the 30 KB limit and writes nothing', async () => {
+    const dir = await makeTempDir()
+    const cliPath = resolve('bin/notify.ts')
+    for (const format of ['post', 'card']) {
+      await assert.rejects(
+        () =>
+          execFileAsync(process.execPath, [cliPath, '--title', 'Big', '--body', 'x'.repeat(31_000), '--format', format, '--outbox', dir]),
+        /about \d+ bytes, over the limit of 30720 bytes/
+      )
+    }
+    assert.deepEqual(await readdir(dir), [])
+  })
+
   test('bin/notify.ts --list-routes prints the route list from the outbox', async () => {
     const dir = await makeTempDir()
     const cliPath = resolve('bin/notify.ts')

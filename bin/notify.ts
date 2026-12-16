@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 type ReminderLevel = 'normal' | 'urgent' | 'phone'
+type ReminderFormat = 'card' | 'post'
 
 interface CliArgs {
   level: ReminderLevel
@@ -16,6 +17,7 @@ interface CliArgs {
   dedupeKey?: string
   from?: string
   to?: string
+  format: ReminderFormat
   outbox: string
   help: boolean
   listRoutes: boolean
@@ -26,6 +28,13 @@ const DEFAULT_OUTBOX = '~/.feishu-notify/outbox'
 // Written by the plugin's worker (src/outbox/route-index.ts); holds route and group names only.
 const ROUTE_INDEX_FILE = '.routes.json'
 const VALID_LEVELS = new Set<string>(['normal', 'urgent', 'phone'])
+const VALID_FORMATS = new Set<string>(['card', 'post'])
+// Feishu's request body limit for card and rich text messages ("卡片消息、富文本消息请求体最大不能超过
+// 30 KB", https://open.feishu.cn/document/server-docs/im-v1/message/create). Same value as
+// MAX_MESSAGE_BYTES in src/feishu/client.ts, which checks the exact message before sending.
+const MAX_MESSAGE_BYTES = 30 * 1024
+// A Feishu open_id or chat_id is "ou_" / "oc_" plus 32 characters.
+const RECEIVE_ID_PLACEHOLDER = 'x'.repeat(35)
 // Same rule as src/shared/routes.ts (kept here so the CLI stays a single dependency-free file).
 const ROUTE_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -50,6 +59,9 @@ Options:
   --url <https://...>            Optional action link button URL
   --dedupe-key <key>             Optional 24-hour deduplication key
   --from <name>                  Optional sender name displayed on the card
+  --format <card|post>           Message format (default: card). post sends a Feishu rich text
+                                 message that reads like a normal chat message: the title, the
+                                 --body Markdown, then the link and sender as closing lines
   --to <route>                   Optional route name: send to that route's Feishu group instead of
                                  your direct chat (routes are set up in the plugin's Settings tab;
                                  an unknown route falls back to your direct chat)
@@ -69,6 +81,7 @@ function parseArgs(argv: string[]): CliArgs {
   let dedupeKey: string | undefined
   let from: string | undefined
   let to: string | undefined
+  let format: ReminderFormat = 'card'
   let outbox = process.env.FEISHU_NOTIFY_OUTBOX || DEFAULT_OUTBOX
   let help = false
   let listRoutes = false
@@ -119,6 +132,12 @@ function parseArgs(argv: string[]): CliArgs {
       if (next === undefined) throw new Error('Missing value for --to')
       to = next
       i++
+    } else if (arg === '--format') {
+      if (!next || !VALID_FORMATS.has(next)) {
+        throw new Error(`Invalid --format "${next ?? ''}". Expected card or post.`)
+      }
+      format = next as ReminderFormat
+      i++
     } else if (arg === '--outbox') {
       if (next === undefined) throw new Error('Missing value for --outbox')
       outbox = next
@@ -128,7 +147,46 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { level, title, body, url, dedupeKey, from, to, outbox, help, listRoutes, json }
+  return { level, title, body, url, dedupeKey, from, to, format, outbox, help, listRoutes, json }
+}
+
+/**
+ * Size of the request the plugin will send for this reminder, built the same way as the plugin
+ * (src/feishu/client.ts) with English labels. Approximate: a route note or Chinese labels add a
+ * few bytes, and the plugin checks the exact size again before sending.
+ */
+function estimateRequestBytes(payload: Record<string, string>): number {
+  const badge = payload.level === 'phone' ? '[PHONE URGENT] ' : payload.level === 'urgent' ? '[URGENT] ' : ''
+  const title = `${badge}${payload.title}`
+  const body = payload.body || '(No details)'
+  const from = payload.from ? `From: ${payload.from}` : ''
+  let content: unknown
+  if (payload.format === 'post') {
+    const paragraphs: unknown[][] = [[{ tag: 'md', text: body }]]
+    if (payload.url) paragraphs.push([{ tag: 'a', text: 'Open Link', href: payload.url }])
+    if (from) paragraphs.push([{ tag: 'text', text: from }])
+    content = { zh_cn: { title, content: paragraphs } }
+  } else {
+    const elements: unknown[] = [{ tag: 'markdown', content: body }]
+    if (payload.url) {
+      elements.push({
+        tag: 'action',
+        actions: [{ tag: 'button', text: { tag: 'plain_text', content: 'Open Link' }, type: 'primary', url: payload.url }]
+      })
+    }
+    if (from) elements.push({ tag: 'note', elements: [{ tag: 'plain_text', content: from }] })
+    content = {
+      config: { wide_screen_mode: true },
+      header: { template: 'orange', title: { tag: 'plain_text', content: title } },
+      elements
+    }
+  }
+  const request = {
+    receive_id: RECEIVE_ID_PLACEHOLDER,
+    msg_type: payload.format === 'post' ? 'post' : 'interactive',
+    content: JSON.stringify(content)
+  }
+  return Buffer.byteLength(JSON.stringify(request), 'utf8')
 }
 
 async function readStdin(): Promise<string> {
@@ -210,6 +268,15 @@ async function main(): Promise<void> {
   if (args.dedupeKey?.trim()) payload.dedupeKey = args.dedupeKey.trim()
   if (args.from?.trim()) payload.from = args.from.trim()
   if (to) payload.to = to
+  if (args.format === 'post') payload.format = 'post'
+
+  // Never cut a message short: refuse it, so the caller can shorten or split it.
+  const bytes = estimateRequestBytes(payload)
+  if (bytes > MAX_MESSAGE_BYTES) {
+    throw new Error(
+      `Message too large for Feishu: about ${bytes} bytes, over the limit of ${MAX_MESSAGE_BYTES} bytes (30 KB) for card and rich text messages. Shorten --body or split it into several reminders. Nothing was written.`
+    )
+  }
 
   const outboxDir = expandHome(args.outbox)
   await mkdir(outboxDir, { recursive: true })
