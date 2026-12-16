@@ -59,6 +59,8 @@ export type WorkerTestOverrides = {
   publishRouteIndex?: boolean
   /** Where the skill installer looks for bot homes and the plugin folder. */
   skillPaths?: Partial<SkillPaths>
+  /** Copy the CLI into `<homeDir>/.feishu-notify/bin` on start even when timers are disabled. */
+  syncHomeFiles?: boolean
 }
 
 /** Storage key for the Orca UI locale last reported by the panel (used by the `auto` language). */
@@ -358,6 +360,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   void refreshLang()
   void outbox.applySettings()
   void publishRoutes()
+  // Off in tests unless asked for, so tests never write into the real home folder.
+  if (!disableTimers || overrides.syncHomeFiles === true) void onboarding.syncOnStart()
 
   // Fires for edits on Orca's Settings page as well as our own writes; applySettings only acts on
   // values that differ from what was last applied, so the sidebar's save is not repeated.

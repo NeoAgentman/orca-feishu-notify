@@ -635,6 +635,32 @@ describe('Feishu Notify worker', () => {
     await assert.rejects(activeWorker.request('skill.install', { botId: 'nope' }), /no longer listed/)
   })
 
+  test('copies the CLI into the fixed folder under the home folder on start', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'fn-worker-cli-'))
+    tempDirs.push(home)
+    const pluginDir = join(home, 'plugin')
+    await mkdir(join(pluginDir, 'bin'), { recursive: true })
+    await writeFile(join(pluginDir, 'bin', 'notify.ts'), '// cli\n')
+    setWorkerTestOverrides({
+      disableTimers: true,
+      systemLocale: 'en-US',
+      syncHomeFiles: true,
+      skillPaths: { homeDir: home, botsRoot: join(home, 'bots'), pluginDir }
+    })
+    activeWorker = await mountWorker(workerModule)
+    const target = join(home, '.feishu-notify', 'bin', 'notify.ts')
+    for (let i = 0; i < 50; i++) {
+      try {
+        if ((await readFile(target, 'utf8')) === '// cli\n') break
+      } catch {
+        // Not written yet.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.equal(await readFile(target, 'utf8'), '// cli\n')
+    assert.ok(activeWorker.logs.some((line) => line.includes('[cli] Copied notify.ts, package.json to ~/.feishu-notify/bin')))
+  })
+
   test('lists group chats for routes and saves routes with the chosen group', async () => {
     let scopeGranted = false
     const fetchFn: FetchLike = async (input) => {

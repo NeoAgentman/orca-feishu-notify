@@ -23,7 +23,8 @@ import {
   type ProbeResults
 } from './state'
 import { SetupVerifier, buildVerifyCard } from './verifier'
-import { SkillInstallError, getSkillStatus, installSkill, type SkillPaths } from './skill-install'
+import { SkillInstallError, displayPath, getSkillStatus, installSkill, type SkillPaths } from './skill-install'
+import { cliDir, syncCli } from './cli-sync'
 
 export class OnboardingService {
   private probes: ProbeResults = {}
@@ -176,6 +177,22 @@ export class OnboardingService {
     }
     this.ctx.log(`[skill] Installed the feishu-notify skill for bot ${bot.name}`)
     return this.skillStatus()
+  }
+
+  /**
+   * Runs once per worker start: copies the CLI into the fixed folder (~/.feishu-notify/bin) that
+   * the installed skill points at.
+   */
+  async syncOnStart(): Promise<void> {
+    const { pluginDir, homeDir } = this.skillPaths
+    if (!pluginDir) return
+    const dir = displayPath(cliDir(homeDir), homeDir)
+    try {
+      const written = await syncCli(pluginDir, homeDir)
+      if (written.length > 0) this.ctx.log(`[cli] Copied ${written.join(', ')} to ${dir}`)
+    } catch (err) {
+      this.ctx.log(`[cli] Cannot copy notify.ts to ${dir}: ${errorMessage(err)}`)
+    }
   }
 
   private async update(fn: (r: OnboardingRecord) => OnboardingRecord): Promise<void> {

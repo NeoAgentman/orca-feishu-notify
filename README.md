@@ -230,7 +230,7 @@ flowchart LR
 
 - The App ID and App Secret are stored **only in Orca's encrypted secret storage**. The panel never shows the App Secret.
 - **Only your `open_id`** can answer. Clicks and messages from anyone else are ignored. Button payloads carry identifiers only, never answer text.
-- **Message bodies are not logged.** Logs record reminder titles, bot names, route names, outbox file names and delivery status, never message bodies, reply text or secrets.
+- **Message bodies are not logged.** Logs record reminder titles, bot names, route names, outbox file names, the folders it copies the CLI into, and delivery status, never message bodies, reply text or secrets.
 - Local plugin storage keeps the last 20 deliveries (titles and status) and the last 10 replies, including the answer text you sent. Nothing is sent anywhere except the Feishu or Lark Open Platform. There is no telemetry.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.

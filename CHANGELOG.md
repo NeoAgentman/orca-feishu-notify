@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- On every start the plugin copies `bin/notify.ts` to a fixed folder, `~/.feishu-notify/bin/` (`%USERPROFILE%\.feishu-notify\bin\` on Windows), together with a `package.json` that lets Node run it on its own. Unlike the plugin's own folder, this path stays the same across plugin updates.
+
 ## [0.4.1] - 2026-12-16
 
 ### Added
