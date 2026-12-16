@@ -27,8 +27,8 @@ Before every reminder, read the user's rules file **`~/.feishu-notify/rules.md`*
    哪些情况发、各用什么级别：展示模板里的默认建议表，逐项确认或修改，也可以加自己的情况。
 3. Whether to enable **phone urgent** at all, and for what. It places a real phone call, so confirm it separately.
    电话加急要不要启用、用在什么情况（会真的打电话，单独确认）。
-4. Whether some reminders should go to a Feishu group instead, and which route name (`--to`) to use for which situations. Routes are created in the plugin panel (Settings → Routes to groups); skip this if the user has none.
-   有没有要发到飞书群的提醒、什么情况用哪个路由名（`--to`）。路由在插件面板「设置 → 路由（发到群）」里创建；用户没有就跳过。
+4. Whether some reminders should go to a Feishu group instead, and which route name (`--to`) to use for which situations. Run `--list-routes` to show the routes that exist; skip this if the user has none (see Step 3).
+   有没有要发到飞书群的提醒、什么情况用哪个路由名（`--to`）。可用 `--list-routes` 列出已有路由；用户没有就跳过（见第 3 步）。
 
 Then show the user the full `rules.md`, and continue the original work. Decide again under the new rules whether the reminder you were about to send should go out.
 写好后给用户看一遍 `rules.md`，再继续原来的事；刚才那条提醒按新规则决定是否补发。
@@ -54,8 +54,36 @@ node <plugin-dir>/bin/notify.ts \
 - Reminders with the same `--dedupe-key` are sent at most once per 24 hours, so reruns do not spam the user.
 - Prefer single quotes around values in POSIX shells.
 - No need to confirm delivery; results appear in the plugin panel's **Records** tab.
-- `--to <route>` sends to a Feishu group the user set up as a route in the plugin (Settings → Routes to groups). Use only route names listed in `rules.md`; never invent one. Without `--to`, the reminder goes to the user directly. An unknown route falls back to the user's direct chat with a note. Urgent and phone buzzes still reach only the user.
-  `--to <路由名>` 发到用户在插件里设置的群（设置 →「路由（发到群）」）。只用 `rules.md` 里写明的路由名，不要自己编；不带 `--to` 时私信给用户；路由不存在会退回私信并注明。加急只加急用户本人。
+
+## Step 3: groups (routes) / 发到群（路由）
+
+A route is a short name for one Feishu group the user set up in the plugin panel (Settings → Routes to groups). `--to <route>` sends there; without `--to` the reminder goes to the user directly. Urgent and phone buzzes still reach only the user. Needs you is never sent to groups.
+路由是用户在插件面板「设置 → 路由（发到群）」里给某个飞书群起的短名。`--to <路由名>` 发到该群，不带时私信给用户。加急只加急用户本人；Needs you 不进群。
+
+**Choosing a group / 怎么选群**
+
+- Pick the route **only** from the "situation → route" table in `rules.md`. Never invent a route name or guess from group names. No matching row → no `--to`.
+  只按 `rules.md` 里「情况 → 路由名」表选；不要自己编路由名，也不要按群名猜。没有对应的行就不带 `--to`。
+- To check before sending, run `node <plugin-dir>/bin/notify.ts --list-routes` (route names and group names). If a route in `rules.md` is not in that list, still send (it falls back to the user's direct chat with a note) and tell the user in your report that the route is missing in the panel, so they can re-add it or fix `rules.md`.
+  发之前可用 `--list-routes` 核对。`rules.md` 里的路由在面板里不存在时照样发（会退回私信并注明），并在汇报里提醒用户去面板补上路由或改 `rules.md`。
+- If `--list-routes` says there is no route list, the plugin is not running or is older than 0.4.1; just send as `rules.md` says.
+  `--list-routes` 提示没有路由清单时，说明插件没在运行或版本低于 0.4.1，按 `rules.md` 照常发即可。
+
+**No group for it yet / 没有对应的群**
+
+Send to the user directly as usual. If the same kind of reminder keeps coming and looks like it belongs in a group (for example a team should see it), ask the user in your report whether to set up a group for it, and give the steps below.
+照旧私信。若同一类提醒反复出现、看起来适合进群（比如团队也该看到），在汇报里问用户要不要建群，并给出下面的步骤。
+
+**Setting up a group / 建群步骤**
+
+When the user says "send X reminders to group Y" (「把 X 类提醒发到某群」), walk them through these steps and finish by updating `rules.md`:
+用户说「把 X 类提醒发到某群」时，带他按下面的步骤做完，最后更新 `rules.md`：
+
+1. In Feishu, add the bot to the group: group settings → Bots → add the app. / 在飞书里把机器人拉进群：群设置 → 群机器人 → 添加应用。
+2. In Orca, open the Feishu Notify panel → Settings → Routes to groups → **Refresh group list**. If it says `im:chat:readonly` is missing, the user adds that permission in the Feishu Open Platform first. / 在 Orca 打开 Feishu Notify 面板 → 设置 → 路由（发到群）→ 点「刷新群列表」；提示缺少 `im:chat:readonly` 时，先去飞书开放平台添加该权限。
+3. Type a route name (lower-case letters, digits, hyphens, e.g. `ci`), pick the group, **Add route**, then **Send test**. / 填路由名（小写字母、数字、连字符，如 `ci`），选群，点「添加路由」，再点「试发」。
+4. Run `--list-routes` to confirm the route exists. / 用 `--list-routes` 确认路由已存在。
+5. Add a row to the routes table in `rules.md`: the situation and the route name. Show the user the change. / 在 `rules.md` 的路由表里加一行「情况 → 路由名」，给用户看改动。
 
 No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
 没有 Node 也可以：按同样字段写 JSON，先写成 `.` 开头的临时文件，再在同一目录改名为唯一的 `*.json`。

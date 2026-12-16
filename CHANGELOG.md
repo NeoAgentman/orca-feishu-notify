@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- The agent skill explains how to choose a group (only from the routes table in `rules.md`, checked with `--list-routes`), what to do when there is no group for a reminder, and how to walk you through setting one up. Reinstall the skill from the setup guide to get it.
 - `bin/notify.ts --list-routes` (with optional `--json`) prints the routes set up in the plugin: route names and group names, never group ids. The plugin keeps this list in `.routes.json` in the outbox folder, because the CLI cannot read plugin storage.
 - An optional **Groups** step in the setup guide (now eight steps): add the bot to a group, refresh the group list, create a route and send a test. It can be skipped when you have no groups.
 - The setup guide's Checks step also checks the group list permission `im:chat:readonly` for existing apps. When it is missing, the check says where to add it and links to the app's Permissions page.

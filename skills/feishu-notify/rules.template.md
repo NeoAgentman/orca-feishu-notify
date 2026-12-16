@@ -35,12 +35,15 @@ My own cases / 我自己的情况:
 
 ## Routes to groups / 发到群（路由）
 
-Routes are set up in the plugin panel (Settings → Routes to groups). Without `--to`, reminders come to me directly.
-路由在插件面板「设置 → 路由（发到群）」里创建。不带 `--to` 时私信给我。
+Routes are set up in the plugin panel (Settings → Routes to groups). Only the rows below go to a group; everything else comes to me directly. Check with `node <plugin-dir>/bin/notify.ts --list-routes`.
+路由在插件面板「设置 → 路由（发到群）」里创建。只有下表里的情况发到群，其余都私信给我。可用 `--list-routes` 核对。
 
-| Situation / 情况 | `--to` |
+| Situation / 情况 | `--to` route / 路由名 |
 |---|---|
 | (none yet / 暂无) | |
+
+If a route here is missing from `--list-routes`, send anyway (it falls back to my direct chat) and tell me.
+如果这里的路由在 `--list-routes` 里不存在，照样发（会退回私信），并告诉我。
 
 ## Phone urgent / 电话加急
 
