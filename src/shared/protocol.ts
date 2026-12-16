@@ -124,7 +124,7 @@ export type QrSessionState = {
 }
 
 /** Steps of the first-run setup guide, in order. */
-export type OnboardingStep = 'welcome' | 'app' | 'checks' | 'settings' | 'test' | 'skill' | 'done'
+export type OnboardingStep = 'welcome' | 'app' | 'checks' | 'settings' | 'test' | 'routes' | 'skill' | 'done'
 
 /** `active`: the guide is shown; `done`: finished (or configured before the guide existed); `skipped`: dismissed. */
 export type OnboardingStatus = 'active' | 'done' | 'skipped'

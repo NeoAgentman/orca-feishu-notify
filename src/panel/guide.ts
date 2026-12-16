@@ -1,4 +1,4 @@
-// First-run setup guide: a seven-step wizard shown instead of the tabs while the guide is active.
+// First-run setup guide: an eight-step wizard shown instead of the tabs while the guide is active.
 // Progress lives in the worker (plugin storage), so closing the panel resumes the same step.
 import type {
   OnboardingStep,
@@ -10,8 +10,9 @@ import type {
 import { P, el, formatTime, maskOpenId, openExternalUrl, requestRender, runAction, setState, tx, wsBadge } from './core'
 import { renderOutboxSettingsCard, renderWatchControls } from './settings'
 import { REQUIRED_SCOPES, consoleUrl, renderSetupCard } from './setup'
+import { renderRoutesCard } from './routes'
 
-const STEPS: readonly OnboardingStep[] = ['welcome', 'app', 'checks', 'settings', 'test', 'skill', 'done']
+const STEPS: readonly OnboardingStep[] = ['welcome', 'app', 'checks', 'settings', 'test', 'routes', 'skill', 'done']
 
 let skillInfo: SkillSnapshot | null = null
 let skillLoading = false
@@ -95,7 +96,7 @@ function renderWelcome(): HTMLElement {
     el(
       'ol',
       { class: 'guide-list' },
-      ...(['s1', 's2', 's3', 's4', 's5'] as const).map((k) => el('li', {}, tx(`guide.welcome.${k}`)))
+      ...(['s1', 's2', 's3', 's4', 's6', 's5'] as const).map((k) => el('li', {}, tx(`guide.welcome.${k}`)))
     )
   )
 }
@@ -279,7 +280,23 @@ function renderTest(s: PluginStateSnapshot): HTMLElement {
   return stepCard(tx('guide.test.title'), stepBadge(received ? 'done' : 'todo'), ...body)
 }
 
-// Step 6
+// Step 6 (optional): routes to group chats
+function renderRoutesStep(s: PluginStateSnapshot): HTMLElement {
+  const card = stepCard(
+    tx('guide.routes.title'),
+    stepBadge(s.routes.length > 0 ? 'done' : 'optional'),
+    el('div', { class: 'muted' }, tx('guide.routes.desc')),
+    el(
+      'ol',
+      { class: 'guide-list' },
+      ...(['s1', 's2', 's3', 's4'] as const).map((k) => el('li', {}, tx(`guide.routes.${k}`)))
+    ),
+    el('div', { class: 'muted' }, tx('guide.routes.optional'))
+  )
+  return el('div', { class: 'guide-stack' }, card, renderRoutesCard(s))
+}
+
+// Step 7
 function loadSkillInfo(): void {
   if (skillLoading) return
   skillLoading = true
@@ -381,7 +398,7 @@ function renderSkill(): HTMLElement {
   return stepCard(tx('guide.skill.title'), stepBadge(installed ? 'done' : 'optional'), ...body)
 }
 
-// Step 7
+// Step 8
 function renderDone(s: PluginStateSnapshot): HTMLElement {
   const checks = s.onboarding.checks
   const ok = checks.filter((c) => c.state === 'ok' || c.state === 'confirmed').length
@@ -397,6 +414,10 @@ function renderDone(s: PluginStateSnapshot): HTMLElement {
     ],
     [tx('guide.done.outbox'), s.outboxDir],
     [tx('guide.done.test'), s.onboarding.record.testReceivedAt ? tx('guide.done.testOk') : tx('guide.done.testNo')],
+    [
+      tx('guide.done.routes'),
+      s.routes.length > 0 ? s.routes.map((r) => r.name).join(', ') : tx('guide.done.routesNone')
+    ],
     [tx('guide.done.checks'), tx('guide.done.checksSummary', { ok, total: checks.length })]
   ]
   const grid = el('div', { class: 'kv-grid' })
@@ -457,7 +478,9 @@ export function renderGuide(s: PluginStateSnapshot): HTMLElement {
             ? renderSettingsStep(s)
             : step === 'test'
               ? renderTest(s)
-              : step === 'skill'
+              : step === 'routes'
+                ? renderRoutesStep(s)
+                : step === 'skill'
                 ? renderSkill()
                 : renderDone(s)
   const header = el(

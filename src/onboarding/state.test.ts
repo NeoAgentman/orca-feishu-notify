@@ -26,6 +26,8 @@ describe('onboarding state', () => {
   test('steps move forward and back within bounds', () => {
     assert.equal(nextStep('welcome'), 'app')
     assert.equal(nextStep('skill'), 'done')
+    assert.equal(nextStep('test'), 'routes')
+    assert.equal(nextStep('routes'), 'skill')
     assert.equal(nextStep('done'), 'done')
     assert.equal(previousStep('app'), 'welcome')
     assert.equal(previousStep('welcome'), 'welcome')

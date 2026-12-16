@@ -46,21 +46,22 @@ The plugin asks for these capabilities:
 
 ## Quick start
 
-The first time you open the panel, a setup guide walks you through seven steps. Your progress is saved, so you can close the panel and come back later.
+The first time you open the panel, a setup guide walks you through eight steps. Your progress is saved, so you can close the panel and come back later.
 
 1. **Welcome.**
 2. **Create the app.** Scan the QR code with Feishu or Lark. This creates an app with the bot, permissions, event and callback already filled in, and saves your `open_id` as the only recipient. If you already have an app, use **Manual Setup** instead and enter its App ID, App Secret and your `open_id`.
-3. **Checks.** The plugin checks what it can by itself and sends you a verification card. Tap **Verify** on the card and send the bot any message; both checks then turn green. Urgent permissions can only be confirmed in the Feishu Open Platform, so you tick those by hand.
+3. **Checks.** The plugin checks what it can by itself and sends you a verification card. Tap **Verify** on the card and send the bot any message; both checks then turn green. It also reads the group list to check `im:chat:readonly` and, if it is missing, links to the app's Permissions page. Urgent permissions can only be confirmed in the Feishu Open Platform, so you tick those by hand.
 4. **Settings.** Choose the Orca bots whose Needs you items should reach you, the outbox folder and the language.
 5. **Test.** Send yourself a test reminder and confirm it arrived.
-6. **Skill** (optional). Install the agent skill into your Orca bots.
-7. **Done.** A summary of what was set up.
+6. **Groups** (optional). Add the bot to a Feishu group, refresh the group list, create a route and send a test to it. Skip it if you have no groups.
+7. **Skill** (optional). Install the agent skill into your Orca bots.
+8. **Done.** A summary of what was set up.
 
 | 1 Welcome | 2 App | 3 Checks | 4 Settings |
 |---|---|---|---|
 | ![](docs/images/guide-1-welcome-en.png) | ![](docs/images/guide-2-app-en.png) | ![](docs/images/guide-3-checks-en.png) | ![](docs/images/guide-4-settings-en.png) |
 
-| 5 Test | 6 Skill | 7 Done |
+| 5 Test | 7 Skill | 8 Done |
 |---|---|---|
 | ![](docs/images/guide-5-test-en.png) | ![](docs/images/guide-6-skill-en.png) | ![](docs/images/guide-7-done-en.png) |
 

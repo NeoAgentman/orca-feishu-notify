@@ -16,6 +16,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   'checks',
   'settings',
   'test',
+  'routes',
   'skill',
   'done'
 ]
