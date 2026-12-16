@@ -10,19 +10,22 @@ The Orca plugin **Feishu Notify** watches an outbox folder and pushes every remi
 
 ## Installing this skill / 安装
 
-The plugin's setup guide (step "Skill", or Settings → **Run setup guide again**) installs this folder into an Orca bot's home with one click and fills in `<plugin-dir>` and the outbox folder for you. To install by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/` and replace `<plugin-dir>` with the plugin's folder.
-插件的配置引导（「技能」一步，或设置 →「重新运行配置引导」）可一键把本目录装进 Orca Bot 的 home，并自动填好 `<plugin-dir>` 和发件箱目录。手动安装：把 `SKILL.md`、`rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`，再把 `<plugin-dir>` 换成插件目录。
+The plugin's setup guide (step "Skill", or Settings → **Run setup guide again**) installs this folder into an Orca bot's home with one click and fills in the full path of `notify.ts` and the outbox folder for you. To install by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/`.
+插件的配置引导（「技能」一步，或设置 →「重新运行配置引导」）可一键把本目录装进 Orca Bot 的 home，并自动填好 `notify.ts` 的完整路径和发件箱目录。手动安装：把 `SKILL.md`、`rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`。
+
+The plugin keeps a copy of its CLI at a fixed path, **`~/.feishu-notify/bin/notify.ts`** (on Windows: `%USERPROFILE%\.feishu-notify\bin\notify.ts`), and refreshes it every time it starts, so this path keeps working after plugin updates. Always run that copy; never a `notify.ts` inside the plugin's own folder, which changes with every update.
+插件会把 CLI 复制到固定路径 **`~/.feishu-notify/bin/notify.ts`**（Windows：`%USERPROFILE%\.feishu-notify\bin\notify.ts`），每次启动都会刷新，插件更新后路径不变。始终用这份；不要用插件自己目录里的 `notify.ts`，那个目录每次更新都会变。
 
 ## Step 1: read the rules first / 先读规则
 
-Before every reminder, read the user's rules file **`~/.feishu-notify/rules.md`** (on Windows: `%USERPROFILE%\.feishu-notify\rules.md`). It says where `notify.ts` and the outbox are, which situations get a reminder, and at which level. Follow it.
+Before every reminder, read the user's rules file **`~/.feishu-notify/rules.md`** (on Windows: `%USERPROFILE%\.feishu-notify\rules.md`). It says where the outbox is, which situations get a reminder, and at which level. Follow it.
 每次发提醒前先读 `~/.feishu-notify/rules.md`，按里面的规则决定发不发、用哪级。
 
 **If the file does not exist (first use), do not send anything yet.** Ask the user, then write their answers to `rules.md` using `rules.template.md` (next to this file) as the starting point:
 **文件不存在（首次使用）时先不发**，问用户以下几件事，再按本目录的 `rules.template.md` 写好 `rules.md`：
 
-1. The real path of `bin/notify.ts` and the outbox folder. If you can find them yourself (for example the plugin's folder, the plugin's **Outbox folder** setting, or the default `~/.feishu-notify/outbox`), propose your guess and ask the user to confirm.
-   `notify.ts` 的实际路径和发件箱目录（能自己找到就先给出猜测让用户确认）。
+1. The outbox folder. If you can find it yourself (the plugin's **Outbox folder** setting, or the default `~/.feishu-notify/outbox`), propose your guess and ask the user to confirm. `notify.ts` is always at the fixed path above.
+   发件箱目录（能自己找到就先给出猜测让用户确认）。`notify.ts` 固定在上面的路径。
 2. Which situations get a reminder and at which level. Show the default table from the template and let the user confirm or change each row, and add their own.
    哪些情况发、各用什么级别：展示模板里的默认建议表，逐项确认或修改，也可以加自己的情况。
 3. Whether to enable **phone urgent** at all, and for what. It places a real phone call, so confirm it separately.
@@ -35,10 +38,13 @@ Then show the user the full `rules.md`, and continue the original work. Decide a
 
 When the user says "change my Feishu reminder rules" (「改一下飞书提醒规则」), edit `rules.md` directly.
 
+If `rules.md` names a different `notify.ts` path (older versions pointed into the plugin's own folder, which disappears after an update), use the fixed path anyway and ask the user whether to update that line in `rules.md`. Change it only if they agree.
+如果 `rules.md` 里写的 `notify.ts` 路径不是固定路径（旧版本指向插件自己的目录，插件更新后会失效），照样用固定路径，并问用户要不要把 `rules.md` 里这一行改掉；用户同意才改。
+
 ## Step 2: send / 发送
 
 ```sh
-node <plugin-dir>/bin/notify.ts \
+node ~/.feishu-notify/bin/notify.ts \
   --level normal|urgent|phone \
   --title '<one line: what happened>' \
   --body '<key points, **Markdown** supported>' \
@@ -49,10 +55,10 @@ node <plugin-dir>/bin/notify.ts \
   [--outbox '<outbox dir>']
 ```
 
-- Use the paths from `rules.md`. The outbox defaults to `~/.feishu-notify/outbox` (or `$FEISHU_NOTIFY_OUTBOX`).
+- Use the outbox from `rules.md`. The outbox defaults to `~/.feishu-notify/outbox` (or `$FEISHU_NOTIFY_OUTBOX`).
 - Requires Node.js 22.18+ or 24+. Always call it through `node` (needed on Windows).
 - Reminders with the same `--dedupe-key` are sent at most once per 24 hours, so reruns do not spam the user.
-- Prefer single quotes around values in POSIX shells.
+- Prefer single quotes around values in POSIX shells. Quote the `notify.ts` path if it contains spaces.
 - No need to confirm delivery; results appear in the plugin panel's **Records** tab.
 
 No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` (plus `"to"` for a route) to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
@@ -67,7 +73,7 @@ A route is a short name for one Feishu group the user set up in the plugin panel
 
 - Pick the route **only** from the "situation → route" table in `rules.md`. Never invent a route name or guess from group names. No matching row → no `--to`.
   只按 `rules.md` 里「情况 → 路由名」表选；不要自己编路由名，也不要按群名猜。没有对应的行就不带 `--to`。
-- To check before sending, run `node <plugin-dir>/bin/notify.ts --list-routes --outbox '<outbox dir>'` with the same outbox folder you send to (see `rules.md`); it prints route names and group names. If a route in `rules.md` is not in that list, still send (it falls back to the user's direct chat with a note) and tell the user in your report that the route is missing in the panel, so they can re-add it or fix `rules.md`.
+- To check before sending, run `node ~/.feishu-notify/bin/notify.ts --list-routes --outbox '<outbox dir>'` with the same outbox folder you send to (see `rules.md`); it prints route names and group names. If a route in `rules.md` is not in that list, still send (it falls back to the user's direct chat with a note) and tell the user in your report that the route is missing in the panel, so they can re-add it or fix `rules.md`.
   发之前可用 `--list-routes --outbox '<发件箱目录>'` 核对（发件箱目录与发送时相同，见 `rules.md`）。`rules.md` 里的路由在面板里不存在时照样发（会退回私信并注明），并在汇报里提醒用户去面板补上路由或改 `rules.md`。
 - If `--list-routes` says there is no route list, the outbox folder is wrong, the plugin is not running, or it is older than 0.4.1; just send as `rules.md` says.
   `--list-routes` 提示没有路由清单时，可能是发件箱目录不对、插件没在运行或版本低于 0.4.1；按 `rules.md` 照常发即可。
@@ -91,7 +97,7 @@ When the user says "send X reminders to group Y" (「把 X 类提醒发到某群
 ## Example / 示例
 
 ```sh
-node <plugin-dir>/bin/notify.ts --level normal \
+node ~/.feishu-notify/bin/notify.ts --level normal \
   --title 'Nightly backup failed' \
   --body 'Upload timed out; it will retry tomorrow.' \
   --from 'nightly-backup' --dedupe-key "nightly-backup-$(date +%F)-fail"

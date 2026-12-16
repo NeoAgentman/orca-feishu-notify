@@ -392,7 +392,8 @@ function renderSkill(): HTMLElement {
       el('div', { class: 'muted' }, tx('guide.skill.how')),
       el('div', { class: 'muted' }, tx('guide.skill.manual')),
       info?.sourceDir ? el('pre', { class: 'code-block' }, info.sourceDir) : null,
-      info?.pluginDir ? el('pre', { class: 'code-block' }, `<plugin-dir> = ${info.pluginDir}`) : null
+      info ? el('div', { class: 'muted' }, tx('guide.skill.cliPath')) : null,
+      info ? el('pre', { class: 'code-block' }, info.cliPath) : null
     )
   )
   return stepCard(tx('guide.skill.title'), stepBadge(installed ? 'done' : 'optional'), ...body)

@@ -2,17 +2,23 @@
 // agents learn how to send reminders. Orca does not expose a bot's home folder through its CLI,
 // so it is located by matching the bot id in `<orca home>/bots/*/bot.json`; when that fails the
 // panel shows manual copy instructions instead. Only SKILL.md and rules.template.md are written;
-// the person's own rules (~/.feishu-notify/rules.md) are never touched.
+// the person's own rules (~/.feishu-notify/rules.md) are never touched. The skill runs the CLI
+// copy in the fixed folder ~/.feishu-notify/bin (see cli-sync.ts), never the plugin's own
+// folder, whose name changes with every plugin update.
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaBotSummary, SkillSnapshot, SkillTarget } from '../shared/protocol'
+import { cliPath } from './cli-sync'
 
 export const SKILL_NAME = 'feishu-notify'
 export const SKILL_FILES = ['SKILL.md', 'rules.template.md'] as const
-const PLUGIN_DIR_PLACEHOLDER = '<plugin-dir>'
+/** How the bundled skill files spell the CLI path; replaced with the absolute path on install. */
+export const CLI_PATH_IN_TEMPLATE = '~/.feishu-notify/bin/notify.ts'
+/** The default outbox in the rules template; replaced with the configured outbox folder. */
+const OUTBOX_IN_TEMPLATE = '~/.feishu-notify/outbox'
 
 export type SkillPaths = {
   /** The user's home folder (overridable in tests and the screenshot demo). */
@@ -75,16 +81,21 @@ export async function findBotHome(botsRoot: string, botId: string): Promise<stri
 }
 
 /**
- * Reads the bundled skill files and fills in the real plugin folder (and the configured outbox
- * folder in the rules template), so the installed copy works without hand edits.
+ * Reads the bundled skill files and fills in the absolute path of the CLI copy (a shell or
+ * PowerShell does not expand `~` for node) and the configured outbox folder in the rules
+ * template, so the installed copy works without hand edits.
  */
-export async function readSkillSource(pluginDir: string, outboxDir: string): Promise<Record<string, string> | null> {
+export async function readSkillSource(
+  paths: SkillPaths,
+  outboxDir: string
+): Promise<Record<string, string> | null> {
+  if (!paths.pluginDir) return null
   const out: Record<string, string> = {}
   for (const file of SKILL_FILES) {
     try {
-      let text = await readFile(join(pluginDir, 'skills', SKILL_NAME, file), 'utf8')
-      text = text.split(PLUGIN_DIR_PLACEHOLDER).join(pluginDir)
-      if (file === 'rules.template.md') text = text.split('~/.feishu-notify/outbox').join(outboxDir)
+      let text = await readFile(join(paths.pluginDir, 'skills', SKILL_NAME, file), 'utf8')
+      text = text.split(CLI_PATH_IN_TEMPLATE).join(cliPath(paths.homeDir))
+      if (file === 'rules.template.md') text = text.split(OUTBOX_IN_TEMPLATE).join(outboxDir)
       out[file] = text
     } catch {
       return null
@@ -114,7 +125,7 @@ export async function getSkillStatus(
   bots: readonly OrcaBotSummary[],
   outboxDir: string
 ): Promise<SkillSnapshot> {
-  const files = paths.pluginDir ? await readSkillSource(paths.pluginDir, outboxDir) : null
+  const files = await readSkillSource(paths, outboxDir)
   const targets: SkillTarget[] = []
   for (const bot of bots) {
     const home = await findBotHome(paths.botsRoot, bot.id)
@@ -132,12 +143,8 @@ export async function getSkillStatus(
   }
   return {
     sourceFound: files !== null,
-    ...(paths.pluginDir
-      ? {
-          pluginDir: displayPath(paths.pluginDir, paths.homeDir),
-          sourceDir: displayPath(join(paths.pluginDir, 'skills', SKILL_NAME), paths.homeDir)
-        }
-      : {}),
+    cliPath: displayPath(cliPath(paths.homeDir), paths.homeDir),
+    ...(paths.pluginDir ? { sourceDir: displayPath(join(paths.pluginDir, 'skills', SKILL_NAME), paths.homeDir) } : {}),
     targets
   }
 }
@@ -158,7 +165,7 @@ export async function installSkill(
   outboxDir: string,
   overwrite: boolean
 ): Promise<void> {
-  const files = paths.pluginDir ? await readSkillSource(paths.pluginDir, outboxDir) : null
+  const files = await readSkillSource(paths, outboxDir)
   if (!files) throw new SkillInstallError('noSource', 'Skill files not found next to the plugin.')
   const home = await findBotHome(paths.botsRoot, bot.id)
   if (!home) throw new SkillInstallError('noHome', `Home folder of bot "${bot.name}" not found.`)

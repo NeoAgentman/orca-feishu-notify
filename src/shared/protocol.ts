@@ -185,8 +185,8 @@ export type SkillTarget = {
 export type SkillSnapshot = {
   /** False when the skill files could not be found next to the plugin. */
   sourceFound: boolean
-  /** Plugin folder, `~`-shortened; replaces `<plugin-dir>` in the installed copy. */
-  pluginDir?: string
+  /** The CLI copy the skill runs (`~/.feishu-notify/bin/notify.ts`), `~`-shortened. */
+  cliPath: string
   /** Skill source folder, `~`-shortened, for the manual copy instructions. */
   sourceDir?: string
   targets: SkillTarget[]

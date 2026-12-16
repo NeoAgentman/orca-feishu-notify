@@ -616,7 +616,7 @@ describe('Feishu Notify worker', () => {
     tempDirs.push(home)
     const pluginDir = join(home, 'plugin')
     await mkdir(join(pluginDir, 'skills', 'feishu-notify'), { recursive: true })
-    await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'SKILL.md'), 'node <plugin-dir>/bin/notify.ts')
+    await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'SKILL.md'), 'node ~/.feishu-notify/bin/notify.ts')
     await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'rules.template.md'), 'rules')
     await mkdir(join(home, 'bots', 'a'), { recursive: true })
     await writeFile(join(home, 'bots', 'a', 'bot.json'), JSON.stringify({ id: 'b1', name: 'Assistant' }))

@@ -15,10 +15,10 @@ async function fixture(): Promise<SkillPaths> {
   dirs.push(home)
   const pluginDir = join(home, 'plugins', 'feishu-notify')
   await mkdir(join(pluginDir, 'skills', 'feishu-notify'), { recursive: true })
-  await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'SKILL.md'), 'run node <plugin-dir>/bin/notify.ts\n')
+  await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'SKILL.md'), 'run node ~/.feishu-notify/bin/notify.ts\n')
   await writeFile(
     join(pluginDir, 'skills', 'feishu-notify', 'rules.template.md'),
-    'notify: <plugin-dir>/bin/notify.ts\noutbox: ~/.feishu-notify/outbox\n'
+    'notify: ~/.feishu-notify/bin/notify.ts\noutbox: ~/.feishu-notify/outbox\n'
   )
   for (const [slug, id] of [['alpha', 'bot-1'], ['beta', 'bot-2']]) {
     await mkdir(join(home, '.orca', 'bots', slug), { recursive: true })
@@ -39,21 +39,22 @@ describe('skill install', () => {
     assert.equal(await findBotHome(join(paths.botsRoot, 'nope'), 'bot-1'), null)
   })
 
-  test('installs with the plugin folder and outbox filled in, then reports it as current', async () => {
+  test('installs with the fixed CLI path and outbox filled in, then reports it as current', async () => {
     const paths = await fixture()
     const before = await getSkillStatus(paths, [bot('bot-1', 'Alpha'), bot('bot-x', 'Ghost')], '~/custom/outbox')
     assert.equal(before.sourceFound, true)
     assert.deepEqual(before.targets.map((t) => t.status), ['missing', 'noHome'])
     assert.equal(before.targets[0]?.targetDir, '~/.orca/bots/alpha/skills/feishu-notify')
-    assert.equal(before.pluginDir, '~/plugins/feishu-notify')
+    assert.equal(before.cliPath, '~/.feishu-notify/bin/notify.ts')
 
     await installSkill(paths, bot('bot-1', 'Alpha'), '~/custom/outbox', false)
     const target = join(paths.botsRoot, 'alpha', 'skills', 'feishu-notify')
     const skill = await readFile(join(target, 'SKILL.md'), 'utf8')
-    assert.ok(skill.includes(`${paths.pluginDir}/bin/notify.ts`) || skill.includes(join(paths.pluginDir!, 'bin')))
-    assert.ok(!skill.includes('<plugin-dir>'))
+    const cli = join(paths.homeDir, '.feishu-notify', 'bin', 'notify.ts')
+    assert.equal(skill, `run node ${cli}\n`)
+    assert.ok(!skill.includes(paths.pluginDir!))
     const rules = await readFile(join(target, 'rules.template.md'), 'utf8')
-    assert.ok(rules.includes('outbox: ~/custom/outbox'))
+    assert.equal(rules, `notify: ${cli}\noutbox: ~/custom/outbox\n`)
 
     const after = await getSkillStatus(paths, [bot('bot-1', 'Alpha')], '~/custom/outbox')
     assert.equal(after.targets[0]?.status, 'current')

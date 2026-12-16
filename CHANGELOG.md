@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - On every start the plugin copies `bin/notify.ts` to a fixed folder, `~/.feishu-notify/bin/` (`%USERPROFILE%\.feishu-notify\bin\` on Windows), together with a `package.json` that lets Node run it on its own. Unlike the plugin's own folder, this path stays the same across plugin updates.
 
+### Changed
+
+- The agent skill and its rules template run the CLI from `~/.feishu-notify/bin/notify.ts`. The setup guide fills in that path instead of the plugin's own folder, which changes with every plugin update, so an installed skill keeps working after updates. The skill also tells agents to use the fixed path when an older `rules.md` names another one, and to offer to fix that line.
+
 ## [0.4.1] - 2026-12-16
 
 ### Added

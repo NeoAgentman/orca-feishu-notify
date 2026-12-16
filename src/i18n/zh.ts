@@ -398,9 +398,10 @@ export const zh: Record<MessageKey, string> = {
   'guide.skill.noBots': '没有找到 Orca Bot。请先在 Orca 里创建 Bot，然后刷新。',
   'guide.skill.refresh': '刷新',
   'guide.skill.how':
-    'Orca 没有返回 Bot 目录的接口，所以插件在 ~/.orca/bots/*/bot.json 里按 Bot ID 查找。只会写入 SKILL.md 和 rules.template.md，并填好插件目录。',
+    'Orca 没有返回 Bot 目录的接口，所以插件在 ~/.orca/bots/*/bot.json 里按 Bot ID 查找。只会写入 SKILL.md 和 rules.template.md，并填好 notify.ts 的完整路径和发件箱目录。',
   'guide.skill.manualTitle': '手动安装',
-  'guide.skill.manual': '把下面的目录复制到 Bot 的 home 下，命名为 skills/feishu-notify，再把 SKILL.md 里的 <plugin-dir> 改成插件目录：',
+  'guide.skill.manual': '把下面的目录复制到 Bot 的 home 下，命名为 skills/feishu-notify：',
+  'guide.skill.cliPath': '技能运行的是插件放在下面这个固定目录里的 notify.ts，插件每次启动都会刷新它，插件更新后路径不变：',
   'guide.skill.noSource': '插件旁边找不到技能文件，无法在这里安装。',
   'skill.err.noBot': 'Orca 已不再列出这个 Bot。请刷新后重试。',
   'skill.err.noSource': '插件旁边找不到技能文件。',

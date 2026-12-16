@@ -297,10 +297,12 @@ export const en = {
   'guide.skill.noBots': 'No Orca bots found. Create a bot in Orca, then refresh.',
   'guide.skill.refresh': 'Refresh',
   'guide.skill.how':
-    'Orca has no API that returns a bot\'s folder, so the plugin looks for it in ~/.orca/bots/*/bot.json. It writes only SKILL.md and rules.template.md, with the plugin folder filled in.',
+    'Orca has no API that returns a bot\'s folder, so the plugin looks for it in ~/.orca/bots/*/bot.json. It writes only SKILL.md and rules.template.md, with the full path of notify.ts and your outbox folder filled in.',
   'guide.skill.manualTitle': 'Install by hand',
   'guide.skill.manual':
-    'Copy the folder below into your bot\'s home as skills/feishu-notify, then replace <plugin-dir> in SKILL.md with the plugin folder:',
+    'Copy the folder below into your bot\'s home as skills/feishu-notify:',
+  'guide.skill.cliPath':
+    'The skill runs the copy of notify.ts that the plugin keeps in this fixed folder and refreshes on every start, so the path stays the same after plugin updates:',
   'guide.skill.noSource': 'The skill files were not found next to the plugin, so it cannot be installed from here.',
   'skill.err.noBot': 'That bot is no longer listed by Orca. Refresh and try again.',
   'skill.err.noSource': 'The skill files were not found next to the plugin.',
