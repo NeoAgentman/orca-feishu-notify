@@ -325,6 +325,10 @@ export class NeedsYouReplyHandler {
         if (!oldest.done) this.answered.delete(oldest.value)
       }
 
+      if (input.cardMessageId) {
+        await this.deps.markCardReplied?.(input.cardMessageId)
+      }
+
       const answeredCard = buildAnsweredCard({
         botName: ownerName,
         itemNumber: input.itemNumber,
@@ -338,7 +342,6 @@ export class NeedsYouReplyHandler {
         if (!upd.ok) {
           this.deps.log?.(`[reply] Card update warning for #${input.itemNumber}: ${upd.error ?? ''}`)
         }
-        await this.deps.markCardReplied?.(input.cardMessageId)
       }
 
       await this.deps.recordReply({
