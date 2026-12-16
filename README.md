@@ -80,6 +80,17 @@ The QR code in these screenshots is a placeholder. You can skip the guide at any
 | `urgent` | The card plus an in-app urgent buzz | Uses the `im:message.urgent` permission |
 | `phone` | The card plus a phone-call buzz | Places a real phone call. Uses your organization's urgent quota, so failed buzzes are not retried |
 
+### Formats: card or rich text
+
+| Format | What it looks like | Use it for |
+|---|---|---|
+| `card` (default) | An interactive card with a coloured header by level, a link button and a "from" note | Short alerts that should stand out |
+| `post` | A Feishu rich text message: the title, the body's Markdown, then the link and the sender (or a route note) as closing lines. It reads like a normal chat message and has no colour | Long content, daily reports, anything that should look like a normal message |
+
+Both formats go to groups with `to`, fall back to your direct chat the same way, and support `urgent` and `phone` buzzes, which still reach only you. Needs you cards and the setup guide's verification card are always cards.
+
+**Size limit.** Feishu accepts at most 30 KB per card or rich text request ("卡片消息、富文本消息请求体最大不能超过 30 KB", [Send message](https://open.feishu.cn/document/server-docs/im-v1/message/create); text messages may be 150 KB). The plugin never shortens a reminder: one that is too large is recorded as failed with its size and the limit, and the file moves to `failed/`. The CLI refuses it before writing anything.
+
 ### Outbox JSON
 
 Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`):
@@ -104,6 +115,7 @@ Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`)
 | `dedupeKey` | no | Reminders with the same key are sent at most once per 24 hours |
 | `from` | no | Sender label shown on the card |
 | `to` | no | Route name: send to that route's group instead of your direct chat (see [Routes to group chats](#routes-to-group-chats)) |
+| `format` | no | `card` (default) or `post` (rich text, see [Formats](#formats-card-or-rich-text)) |
 
 - **Write atomically.** Write the file under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still cannot be parsed after about 10 seconds are moved to `failed/`.
 - **Archives.** Processed files move to `sent/` or `failed/`; a failed file gets a `.error.json` file next to it that explains the error. Archives older than the retention setting are deleted. Unsent files at the top level are never deleted.
@@ -130,6 +142,7 @@ node bin/notify.ts \
 | `--dedupe-key <key>` | Optional 24-hour de-duplication key |
 | `--from <name>` | Optional sender label |
 | `--to <route>` | Optional route name (lower-case letters, digits and hyphens): send to that route's group |
+| `--format <card\|post>` | Message format (default `card`); `post` sends rich text. A reminder over the 30 KB limit is refused with its size |
 | `--list-routes [--json]` | Print the routes set up in the plugin (route name and group name, no group ids) and exit. Reads `.routes.json`, which the plugin keeps in the outbox folder while Orca runs |
 | `--outbox <dir>` | Outbox folder (default `$FEISHU_NOTIFY_OUTBOX` or `~/.feishu-notify/outbox`) |
 
@@ -171,7 +184,7 @@ To install it by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/
 
 Skills installed by 0.4.1 or earlier point at the plugin's old folder and have no fingerprints. On the first start of 0.4.2 the plugin puts the old plugin folder and outbox back into each file and compares the result with the templates those releases shipped. A match means the copy was not edited, so it is updated; otherwise it is treated as edited and only flagged.
 
-The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed. It saves your answers in `~/.feishu-notify/rules.md`. Edit that file, or ask the agent to change it, at any time. The plugin never changes `rules.md`. The rules template carries a version line (`<!-- feishu-notify-rules: 2 -->`); when your `rules.md` is older, the agent lists what is new and asks before adding it, and the guide's **Skill** step says so too.
+The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed. It saves your answers in `~/.feishu-notify/rules.md`. Edit that file, or ask the agent to change it, at any time. The plugin never changes `rules.md`. The rules template carries a version line (`<!-- feishu-notify-rules: 3 -->`); when your `rules.md` is older, the agent lists what is new and asks before adding it, and the guide's **Skill** step says so too.
 
 ## Configuration
 

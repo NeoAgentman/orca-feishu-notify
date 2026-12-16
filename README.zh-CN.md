@@ -80,6 +80,17 @@ orca plugin install NeoAgentman/orca-feishu-notify
 | `urgent` | 卡片 + 应用内加急 | 需要 `im:message.urgent` 权限 |
 | `phone` | 卡片 + 电话加急 | 会真的打电话。消耗组织的加急额度，失败不重试 |
 
+### 格式：卡片或富文本
+
+| 格式 | 效果 | 适合 |
+|---|---|---|
+| `card`（默认） | 交互卡片：按级别着色的标题栏、链接按钮和「来自」标签 | 需要醒目的短提醒 |
+| `post` | 飞书富文本消息：标题，正文的 Markdown，最后是链接和发送方（或路由说明）。看起来像一条普通聊天消息，没有颜色 | 长篇内容、日报、希望像正常消息的场合 |
+
+两种格式都能用 `to` 发到群，退回私信的规则相同，也都支持 `urgent` 和 `phone` 加急（仍然只加急你本人）。Needs you 卡片和配置引导的验证卡片始终是卡片。
+
+**大小上限**：飞书规定卡片和富文本消息的请求体最大 30 KB（「卡片消息、富文本消息请求体最大不能超过 30 KB」，见[发送消息](https://open.feishu.cn/document/server-docs/im-v1/message/create)；文本消息为 150 KB）。插件不会截断提醒：超限的提醒记为失败，记录里写明实际大小和上限，文件移入 `failed/`。CLI 会在写文件前直接报错。
+
 ### 发件箱 JSON
 
 往发件箱目录（默认 `~/.feishu-notify/outbox`）写一个 `*.json` 文件：
@@ -104,6 +115,7 @@ orca plugin install NeoAgentman/orca-feishu-notify
 | `dedupeKey` | 否 | 相同的键 24 小时内只发一次 |
 | `from` | 否 | 卡片上显示的发送方 |
 | `to` | 否 | 路由名：发到该路由对应的群，而不是私信给你（见[按路由发到群](#按路由发到群)） |
+| `format` | 否 | `card`（默认）或 `post`（富文本，见[格式：卡片或富文本](#格式卡片或富文本)） |
 
 - **原子写入**：先写成以 `.` 开头（或不以 `.json` 结尾）的临时文件，再在同一目录内改名为唯一的 `*.json`。约 10 秒后仍无法解析的文件会移入 `failed/`。
 - **归档**：处理过的文件移入 `sent/` 或 `failed/`，失败的文件旁边会有一个说明原因的 `.error.json`。超过保留天数的归档会被删除，发件箱顶层未发出的文件绝不删除。
@@ -130,6 +142,7 @@ node bin/notify.ts \
 | `--dedupe-key <key>` | 可选的 24 小时去重键 |
 | `--from <name>` | 可选的发送方标签 |
 | `--to <route>` | 可选的路由名（小写字母、数字和连字符）：发到该路由对应的群 |
+| `--format <card\|post>` | 消息格式（默认 `card`）；`post` 发富文本。超过 30 KB 上限时报错并给出实际大小 |
 | `--list-routes [--json]` | 打印插件里设置的路由（路由名和群名，不含群 ID）后退出。读取插件在 Orca 运行时写到发件箱里的 `.routes.json` |
 | `--outbox <dir>` | 发件箱目录（默认取 `$FEISHU_NOTIFY_OUTBOX`，否则为 `~/.feishu-notify/outbox`） |
 
