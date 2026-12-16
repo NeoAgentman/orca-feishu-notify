@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic Needs you card updates.** When a Needs you item is answered or handled in Orca (leaves Needs you, has its question answered or replaced, or is deleted), its Feishu card is updated in place on the next check and its buttons are removed. Cards already answered from Feishu stay "✅ Replied".
+
 ## [0.4.3] - 2026-12-16
 
 ### Added

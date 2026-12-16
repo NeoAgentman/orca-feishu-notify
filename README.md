@@ -170,7 +170,7 @@ The setup guide has an optional **Groups** step that walks through the same step
 
 With **Auto-push Needs you** on, the plugin checks the selected bots every 30 seconds by default and sends a card each time an item enters Needs you or the bot asks a new question. As in Orca, only the bot's latest open question is shown, as a row of option buttons with the recommended option highlighted. A Needs you with only a comment shows that comment and no buttons. To answer in your own words, **quote the card** in Feishu and type your reply.
 
-Before an answer is written back, the plugin checks that it came from your `open_id`, that the bot is still selected, and that the question is still open. It then mails the answer to the bot, in the chat that owns the item (or the bot's Home Chat if that chat was closed), and updates the card in place. If the answer cannot be written back, the toast says why; you can still answer in Orca.
+Before an answer is written back, the plugin checks that it came from your `open_id`, that the bot is still selected, and that the question is still open. It then mails the answer to the bot, in the chat that owns the item (or the bot's Home Chat if that chat was closed), and updates the card in place. If the answer cannot be written back, the toast says why; you can still answer in Orca. When you handle a Needs you item in Orca instead, its Feishu card updates automatically on the next check.
 
 > **Only quoted replies count.** A plain message to the bot that does not quote a Needs you card is dropped silently: there is no reply and it is not forwarded anywhere. The bot is not a chat assistant.
 
