@@ -5,14 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 
-- The README, the agent skill and its rules template describe `--to`, routes and the `im:chat:readonly` permission. Reinstall the skill from the setup guide to get the new instructions.
+- **Routes to group chats.** A reminder with `"to": "<route>"` in its outbox file goes to the Feishu group of that route instead of your direct chat. If the route does not exist or the group cannot be reached (for example the bot was removed), the reminder comes to your direct chat with a note naming the route and the reason. Urgent and phone buzzes still go only to you; if Feishu cannot buzz you on the group message (you are not in the group, or the group does not let the bot buzz), a direct copy carries the buzz. Needs you cards stay in your direct chat.
+- The app now asks for the `im:chat:readonly` permission, which lets the plugin list the group chats its bot is in. Apps created by QR code get it automatically; the setup guide's manual permission list includes it. Existing apps need it added by hand (see the README).
 - A **Routes to groups** card in Settings: refresh the bot's group list, add a route by picking a group, send a test reminder through a route, or delete it. When the app lacks `im:chat:readonly`, the card says how to add it instead of failing.
 - The Records tab shows where each reminder went: direct chat, a route's group, or a route that fell back to the direct chat (with the reason).
 - `bin/notify.ts --to <route>` writes the route into the reminder file.
-- **Routes to group chats.** A reminder with `"to": "<route>"` in its outbox file goes to the Feishu group of that route instead of your direct chat. If the route does not exist or the group cannot be reached (for example the bot was removed), the reminder comes to your direct chat with a note naming the route and the reason. Urgent and phone buzzes still go only to you; if Feishu cannot buzz you on the group message (you are not in the group, or the group does not let the bot buzz), a direct copy carries the buzz. Needs you cards stay in your direct chat.
-- The app now asks for the `im:chat:readonly` permission, which lets the plugin list the group chats its bot is in. Apps created by QR code get it automatically; the setup guide's manual permission list includes it. Existing apps need it added by hand (see the README).
+- The README, the agent skill and its rules template describe `--to`, routes and the `im:chat:readonly` permission. Reinstall the skill from the setup guide to get the new instructions.
 
 ## [0.3.1] - 2026-12-16
 
@@ -73,7 +75,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/NeoAgentman/orca-feishu-notify/releases/tag/v0.3.0
 [0.2.0]: https://github.com/NeoAgentman/orca-feishu-notify/commits/fec5277
