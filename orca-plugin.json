@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "feishu-notify",
   "name": "Feishu Notify",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Send important reminders to yourself on Feishu / Lark (plain cards, in-app urgent, phone urgent) and reply to Orca Needs you items directly from Feishu.",
   "license": "MIT",
   "repository": "https://github.com/NeoAgentman/orca-feishu-notify",

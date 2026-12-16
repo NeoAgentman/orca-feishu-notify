@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-16
+
 ### Added
 
 - **Automatic Needs you card updates.** When a Needs you item is answered or handled in Orca (leaves Needs you, has its question answered or replaced, or is deleted), its Feishu card is updated in place on the next check and its buttons are removed. Cards already answered from Feishu stay "✅ Replied".
@@ -120,7 +122,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.0...v0.4.1
