@@ -14,12 +14,15 @@ interface CliArgs {
   url?: string
   dedupeKey?: string
   from?: string
+  to?: string
   outbox: string
   help: boolean
 }
 
 const DEFAULT_OUTBOX = '~/.feishu-notify/outbox'
 const VALID_LEVELS = new Set<string>(['normal', 'urgent', 'phone'])
+// Same rule as src/shared/routes.ts (kept here so the CLI stays a single dependency-free file).
+const ROUTE_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 function expandHome(inputPath: string): string {
   const trimmed = inputPath.trim()
@@ -41,6 +44,9 @@ Options:
   --url <https://...>            Optional action link button URL
   --dedupe-key <key>             Optional 24-hour deduplication key
   --from <name>                  Optional sender name displayed on the card
+  --to <route>                   Optional route name: send to that route's Feishu group instead of
+                                 your direct chat (routes are set up in the plugin's Settings tab;
+                                 an unknown route falls back to your direct chat)
   --outbox <dir>                 Outbox folder (default: $FEISHU_NOTIFY_OUTBOX or ${DEFAULT_OUTBOX})
   -h, --help                     Show this help message
 `
@@ -54,6 +60,7 @@ function parseArgs(argv: string[]): CliArgs {
   let url: string | undefined
   let dedupeKey: string | undefined
   let from: string | undefined
+  let to: string | undefined
   let outbox = process.env.FEISHU_NOTIFY_OUTBOX || DEFAULT_OUTBOX
   let help = false
 
@@ -90,6 +97,10 @@ function parseArgs(argv: string[]): CliArgs {
       if (next === undefined) throw new Error('Missing value for --from')
       from = next
       i++
+    } else if (arg === '--to') {
+      if (next === undefined) throw new Error('Missing value for --to')
+      to = next
+      i++
     } else if (arg === '--outbox') {
       if (next === undefined) throw new Error('Missing value for --outbox')
       outbox = next
@@ -99,7 +110,7 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { level, title, body, url, dedupeKey, from, outbox, help }
+  return { level, title, body, url, dedupeKey, from, to, outbox, help }
 }
 
 async function readStdin(): Promise<string> {
@@ -134,6 +145,11 @@ async function main(): Promise<void> {
     }
   }
 
+  const to = args.to?.trim().toLowerCase()
+  if (args.to !== undefined && (!to || to.length > 32 || !ROUTE_NAME_RE.test(to))) {
+    throw new Error('--to must be a route name: lower-case letters, digits and hyphens, up to 32 characters.')
+  }
+
   const payload: Record<string, string> = {
     level: args.level,
     title,
@@ -142,6 +158,7 @@ async function main(): Promise<void> {
   if (args.url) payload.url = args.url.trim()
   if (args.dedupeKey?.trim()) payload.dedupeKey = args.dedupeKey.trim()
   if (args.from?.trim()) payload.from = args.from.trim()
+  if (to) payload.to = to
 
   const outboxDir = expandHome(args.outbox)
   await mkdir(outboxDir, { recursive: true })

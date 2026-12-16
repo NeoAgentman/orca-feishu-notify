@@ -165,6 +165,16 @@ describe('outbox scanner and CLI helper', () => {
     })
   })
 
+  test('bin/notify.ts writes --to as a route name and rejects malformed names', async () => {
+    const dir = await makeTempDir()
+    const cliPath = resolve('bin/notify.ts')
+    const base = [cliPath, '--title', 'Build done', '--body', 'ok', '--outbox', dir]
+    const { stdout } = await execFileAsync(process.execPath, [...base, '--to', 'Steam'])
+    const parsed = JSON.parse(await readFile(stdout.trim(), 'utf8')) as Record<string, string>
+    assert.equal(parsed.to, 'steam')
+    await assert.rejects(() => execFileAsync(process.execPath, [...base, '--to', 'not a route']), /--to must be a route name/)
+  })
+
   test('half-written JSON is retried instead of being moved to failed/ at once', async () => {
     const dir = await makeTempDir()
     let now = 1_000_000

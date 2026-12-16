@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- `bin/notify.ts --to <route>` writes the route into the reminder file.
 - **Routes to group chats.** A reminder with `"to": "<route>"` in its outbox file goes to the Feishu group of that route instead of your direct chat. If the route does not exist or the group cannot be reached (for example the bot was removed), the reminder comes to your direct chat with a note naming the route and the reason. Urgent and phone buzzes still go only to you; if Feishu cannot buzz you on the group message (you are not in the group, or the group does not let the bot buzz), a direct copy carries the buzz. Needs you cards stay in your direct chat.
 - The app now asks for the `im:chat:readonly` permission, which lets the plugin list the group chats its bot is in. Apps created by QR code get it automatically; the setup guide's manual permission list includes it. Existing apps need it added by hand (see the README).
 
