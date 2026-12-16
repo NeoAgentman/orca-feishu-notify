@@ -173,9 +173,15 @@ export class OutboxService {
     }
   }
 
-  close(): void {
+  /**
+   * Stops the timer and the watch, then waits for the scan in progress. That scan sends no new
+   * file once the worker is disposed, but the file it is sending is still archived, so a restart
+   * never sends it again.
+   */
+  async close(): Promise<void> {
     this.stopTimer()
     this.watcher.close()
+    await this.watcher.idle()
   }
 
   private async scanSerial(): Promise<OutboxScanResult> {
@@ -196,6 +202,7 @@ export class OutboxService {
       dispatched: this.dispatchedNotArchived,
       translate: ctx.t(),
       log: ctx.log,
+      shouldStop: ctx.isDisposed,
       dispatch: async (payload) => this.deliveries.dispatchReminder(payload, 'outbox'),
       onInvalidFile: async (filename, error) => this.deliveries.recordInvalidFile(filename, error)
     })

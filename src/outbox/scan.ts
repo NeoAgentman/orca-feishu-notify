@@ -174,6 +174,12 @@ export interface OutboxScanOptions {
   translate?: Translate
   /** Test hook for the rename used to archive files. */
   renameFn?: RenameFn
+  /**
+   * Checked before each new file is sent. Once it returns true the scan stops and leaves the
+   * remaining files for the next scan, so a worker that is shutting down finishes (and archives)
+   * the file it is sending but starts no new one.
+   */
+  shouldStop?: () => boolean
 }
 
 export interface OutboxScanResult {
@@ -239,6 +245,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
       }
       continue
     }
+    if (options.shouldStop?.()) break
     let rawText: string
     try {
       rawText = await readFile(filePath, 'utf8')

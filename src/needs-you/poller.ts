@@ -19,7 +19,7 @@ import { buildNeedsYouCard, buildNeedsYouDedupeKey, needsYouTitle } from './card
 import { fetchItemDetail, fetchNeedsYouItems, type ExecOrcaFn, type OrcaItemDetail } from './orca-cli'
 
 export class NeedsYouPoller {
-  private polling = false
+  private polling: Promise<void> | null = null
   private timer: ReturnType<typeof setInterval> | null = null
   /** Last poll error, shown in the panel until the next successful poll. */
   lastError: string | undefined
@@ -49,10 +49,21 @@ export class NeedsYouPoller {
     }
   }
 
+  /** Resolves once the poll in progress (if any) has finished. */
+  async idle(): Promise<void> {
+    await this.polling
+  }
+
   async poll(): Promise<void> {
+    if (this.polling || this.ctx.isDisposed()) return
+    this.polling = this.pollOnce().finally(() => {
+      this.polling = null
+    })
+    await this.polling
+  }
+
+  private async pollOnce(): Promise<void> {
     const { ctx } = this
-    if (this.polling || ctx.isDisposed()) return
-    this.polling = true
     try {
       const [{ needsYouEnabled }, selectedBots, { creds }] = await Promise.all([
         ctx.readSettings(),
@@ -75,6 +86,9 @@ export class NeedsYouPoller {
         }
 
         for (const listItem of items) {
+          // Shutting down: send no new card. The card being sent is still recorded as sent
+          // (dedupe and card map) before the worker stops, so a restart does not send it again.
+          if (ctx.isDisposed()) return
           let detail: OrcaItemDetail | null = null
           if (typeof listItem.number === 'number' && listItem.number > 0) {
             try {
@@ -136,8 +150,6 @@ export class NeedsYouPoller {
       this.lastError = errorMessage(err)
       ctx.log(`[needs-you] Poll error: ${this.lastError}`)
       await ctx.broadcast()
-    } finally {
-      this.polling = false
     }
   }
 }

@@ -130,6 +130,11 @@ export class OutboxWatcher {
     return this.running
   }
 
+  /** Resolves once the scan in progress (if any) has finished. */
+  async idle(): Promise<void> {
+    await this.running?.catch(() => undefined)
+  }
+
   close(): void {
     this.closed = true
     if (this.debounceTimer) clearTimeout(this.debounceTimer)

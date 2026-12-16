@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- When Orca stops the plugin's worker (for example after it has been idle), the reminder or Needs you card being sent is finished and recorded first, and no new one is started, so it is not sent again on the next start. A Feishu long connection that was still being set up is no longer opened after the worker stopped.
+
 ## [0.4.2] - 2026-12-16
 
 ### Added

@@ -61,10 +61,20 @@ export type WorkerTestOverrides = {
   skillPaths?: Partial<SkillPaths>
   /** Copy the CLI into `<homeDir>/.feishu-notify/bin` on start even when timers are disabled. */
   syncHomeFiles?: boolean
+  /** Scan the outbox once on start even when timers are disabled (sends reminders left waiting). */
+  scanOnStart?: boolean
+  /** Longest time `deactivate` waits for a send in progress; defaults to SHUTDOWN_WAIT_MS. */
+  shutdownWaitMs?: number
 }
 
 /** Storage key for the Orca UI locale last reported by the panel (used by the `auto` language). */
 const UI_LOCALE_KEY = 'feishu.uiLocale'
+
+/**
+ * How long `deactivate` waits for an outbox send or Needs you card in progress to finish and be
+ * recorded, so the next start does not send it again. Bounded because Orca stops the worker anyway.
+ */
+const SHUTDOWN_WAIT_MS = 10_000
 
 let testOverrides: WorkerTestOverrides = {}
 let activeDeactivate: (() => Promise<void> | void) | null = null
@@ -79,6 +89,12 @@ export function resetWorkerTestOverrides(): void {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  // A second activate in the same process must not leave a first set of connections running.
+  if (activeDeactivate) {
+    const previous = activeDeactivate
+    activeDeactivate = null
+    void previous()
+  }
   const overrides = testOverrides
   const nowFn = overrides.nowFn ?? Date.now
   const execOrcaFn = overrides.execOrcaFn ?? defaultExecOrca
@@ -248,6 +264,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function syncWsConnection(forceRestart = false): Promise<void> {
     if (disposed || (disableTimers && !overrides.startLongConnection)) return
     const [settings, { creds }] = await Promise.all([ctx.readSettings(), ctx.readCredentials()])
+    // The worker may have been stopped while settings were read; never reconnect after that.
+    if (disposed) return
     if (!settings.replyEnabled || !creds) {
       activeWsKey = ''
       wsClient.stop(settings.replyEnabled ? 'disconnected' : 'disabled')
@@ -328,6 +346,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     poller.stopTimer()
     if (disableTimers || disposed) return
     const settings = await ctx.readSettings()
+    if (disposed) return
     outbox.restartTimer(settings.scanIntervalSeconds)
     if (settings.needsYouEnabled) poller.restartTimer(settings.needsYouIntervalSeconds)
   }
@@ -384,16 +403,24 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     )
   } else {
-    void outbox.syncWatch()
+    void outbox.syncWatch().then(() => (overrides.scanOnStart ? outbox.scanNow() : undefined))
   }
 
-  activeDeactivate = () => {
+  const shutdownWaitMs = overrides.shutdownWaitMs ?? SHUTDOWN_WAIT_MS
+  activeDeactivate = async () => {
     disposed = true
     poller.stopTimer()
-    outbox.close()
     wsClient.stop('disconnected')
     qrManager.dispose()
     settingsSub.dispose()
+    // Let a send in progress finish and be archived or recorded; nothing new starts now.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, shutdownWaitMs)
+      timer.unref?.()
+    })
+    await Promise.race([Promise.all([outbox.close(), poller.idle()]), timeout])
+    clearTimeout(timer)
   }
 }
 

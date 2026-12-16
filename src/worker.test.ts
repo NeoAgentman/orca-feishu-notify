@@ -897,3 +897,142 @@ describe('Feishu Notify worker', () => {
     assert.deepEqual(activeWorker.refusals, [])
   })
 })
+
+describe('Feishu Notify worker restarts', () => {
+  const creds = {
+    [SECRET_KEYS.appId]: 'cli_restart_app',
+    [SECRET_KEYS.appSecret]: 'sec_restart_secret'
+  }
+  const waitFor = async (check: () => Promise<boolean> | boolean) => {
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline) {
+      if (await check()) return
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    throw new Error('Timed out')
+  }
+  const listDir = (dir: string) => readdir(dir).catch((): string[] => [])
+  const reminder = (title: string) => JSON.stringify({ level: 'normal', title, body: 'x' })
+
+  test('sends reminders left waiting while the worker was stopped, once', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-backlog-'))
+    tempDirs.push(outboxDir)
+    let sendCount = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_b', expire: 7200 })
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sendCount++
+        return jsonResp({ code: 0, data: { message_id: `om_b${sendCount}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    await writeFile(join(outboxDir, 'a.json'), reminder('A'), 'utf8')
+    await writeFile(join(outboxDir, 'b.json'), reminder('B'), 'utf8')
+
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, scanOnStart: true })
+    const host = mockHost({
+      secrets: creds,
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } },
+      settings: { outboxDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    await waitFor(async () => (await listDir(join(outboxDir, 'sent'))).length === 2)
+    assert.equal(sendCount, 2)
+    await activeWorker.deactivate()
+
+    // Started again (Orca restarts an idle worker on its next event): nothing is sent twice.
+    activeWorker = await mountWorker(workerModule, { host })
+    await activeWorker.request('outbox.scanNow')
+    assert.equal(sendCount, 2)
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+
+  test('stopping mid-scan archives the reminder being sent and leaves the rest for the next start', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-stop-'))
+    tempDirs.push(outboxDir)
+    let sendCount = 0
+    let release: () => void = () => {}
+    const firstSendHeld = new Promise<void>((r) => {
+      release = r
+    })
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_s', expire: 7200 })
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sendCount++
+        if (sendCount === 1) await firstSendHeld
+        return jsonResp({ code: 0, data: { message_id: `om_s${sendCount}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    await writeFile(join(outboxDir, 'a.json'), reminder('A'), 'utf8')
+    await writeFile(join(outboxDir, 'b.json'), reminder('B'), 'utf8')
+
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, scanOnStart: true })
+    const host = mockHost({
+      secrets: creds,
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } },
+      settings: { outboxDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    await waitFor(() => sendCount === 1)
+
+    const stopping = activeWorker.deactivate()
+    release()
+    await stopping
+    assert.equal(sendCount, 1)
+    assert.deepEqual(await listDir(join(outboxDir, 'sent')), ['a.json'])
+    assert.ok((await listDir(outboxDir)).includes('b.json'))
+
+    activeWorker = await mountWorker(workerModule, { host })
+    await waitFor(async () => (await listDir(join(outboxDir, 'sent'))).length === 2)
+    assert.equal(sendCount, 2)
+  })
+
+  test('deactivate closes the Feishu long connection and it does not reconnect afterwards', async () => {
+    const sockets: { closed: boolean }[] = []
+    let endpointCalls = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('/callback/ws/endpoint')) {
+        endpointCalls++
+        return jsonResp({ code: 0, data: { URL: 'wss://example.invalid/ws?service_id=1' } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    const createWebSocket = () => {
+      const socket = {
+        readyState: 0,
+        binaryType: 'arraybuffer',
+        closed: false,
+        send() {},
+        close() {
+          socket.closed = true
+          socket.readyState = 3
+        },
+        addEventListener() {}
+      }
+      sockets.push(socket)
+      return socket
+    }
+    setWorkerTestOverrides({ fetchFn, createWebSocket, disableTimers: true, startLongConnection: true })
+    const host = mockHost({
+      secrets: creds,
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    await activeWorker.request('ws.reconnect')
+    await waitFor(() => sockets.length === 1)
+
+    // A reconnect still reading settings when the worker stops must not open a new connection.
+    const pending = activeWorker.request('ws.reconnect').catch(() => undefined)
+    await activeWorker.deactivate()
+    activeWorker = undefined
+    await pending
+    await new Promise((r) => setTimeout(r, 50))
+    assert.ok(sockets.every((s) => s.closed))
+    assert.equal(sockets.length, 1)
+    assert.equal(endpointCalls, 1)
+  })
+})
