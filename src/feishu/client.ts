@@ -16,6 +16,14 @@ export interface FeishuCredentials {
   domain: FeishuDomain
 }
 
+/** Where a reminder goes: the owner's direct chat (default) or a group chat by chat_id. */
+export type SendReminderOptions = {
+  /** Send to this group chat (`receive_id_type=chat_id`) instead of the owner's direct chat. */
+  chatId?: string
+  /** Extra line shown on the card, e.g. why a routed reminder came to the direct chat instead. */
+  notice?: string
+}
+
 export interface SendReminderResult {
   status: 'sent' | 'partial' | 'failed'
   messageId?: string
@@ -68,7 +76,8 @@ export function isValidHttpUrl(url: string): boolean {
 
 export function buildReminderCard(
   payload: ReminderPayload,
-  t: Translate = defaultTranslate
+  t: Translate = defaultTranslate,
+  notice?: string
 ): Record<string, unknown> {
   const elements: Record<string, unknown>[] = [
     {
@@ -103,6 +112,13 @@ export function buildReminderCard(
           content: t('client.fromNote', { from: payload.from.trim() })
         }
       ]
+    })
+  }
+
+  if (notice && notice.trim()) {
+    elements.push({
+      tag: 'note',
+      elements: [{ tag: 'plain_text', content: notice.trim() }]
     })
   }
 
@@ -368,9 +384,15 @@ export class FeishuClient {
     }
   }
 
+  /**
+   * Sends a reminder card to the owner, or to a group chat when `options.chatId` is set. Urgent
+   * and phone buzzes always target only the owner's open_id, also for group messages (Feishu
+   * requires the owner to be in that group and the group to allow the bot to buzz).
+   */
   async sendReminder(
     creds: FeishuCredentials,
-    payload: ReminderPayload
+    payload: ReminderPayload,
+    options: SendReminderOptions = {}
   ): Promise<SendReminderResult> {
     let token: string
     try {
@@ -383,12 +405,14 @@ export class FeishuClient {
     }
 
     const baseUrl = OPEN_API_BASE_URLS[creds.domain]
-    const card = buildReminderCard(payload, this.t())
+    const card = buildReminderCard(payload, this.t(), options.notice)
+    const chatId = options.chatId?.trim() ?? ''
+    const receiveIdType = chatId ? 'chat_id' : 'open_id'
 
     let messageId: string
     try {
       const resp = await this.fetchFn(
-        `${baseUrl}/open-apis/im/v1/messages?receive_id_type=open_id`,
+        `${baseUrl}/open-apis/im/v1/messages?receive_id_type=${receiveIdType}`,
         {
           method: 'POST',
           headers: {
@@ -396,7 +420,7 @@ export class FeishuClient {
             'Content-Type': 'application/json; charset=utf-8'
           },
           body: JSON.stringify({
-            receive_id: creds.recipientOpenId,
+            receive_id: chatId || creds.recipientOpenId,
             msg_type: 'interactive',
             content: JSON.stringify(card)
           })
@@ -452,6 +476,16 @@ export class FeishuClient {
           status: 'partial',
           messageId,
           error: this.t()('client.urgentFailedCode', { endpoint: urgentEndpoint, code, msg })
+        }
+      }
+      // Feishu answers code 0 but lists ids it skipped, e.g. the owner is not in the group.
+      const inner = data.data && typeof data.data === 'object' ? (data.data as Record<string, unknown>) : undefined
+      const invalid = Array.isArray(inner?.invalid_user_id_list) ? inner.invalid_user_id_list : []
+      if (invalid.includes(creds.recipientOpenId)) {
+        return {
+          status: 'partial',
+          messageId,
+          error: this.t()('client.urgentNotInChat', { endpoint: urgentEndpoint })
         }
       }
       return { status: 'sent', messageId }

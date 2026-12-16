@@ -352,6 +352,7 @@ export const en = {
   'client.botInactive': 'The bot is not active yet (status {status}). Enable the bot capability and publish a version.',
   'client.urgentFailedCode': 'Card sent, but {endpoint} failed (code {code}): {msg}',
   'client.urgentFailed': 'Card sent, but {endpoint} failed: {msg}',
+  'client.urgentNotInChat': 'Card sent, but {endpoint} skipped you: you are not in that chat.',
   'client.chatsMissingScope':
     'The app cannot read its group list: add the im:chat:readonly permission in the Open Platform, then publish a new version.',
   'client.chatsFailedCode': 'Failed to list group chats (code {code}): {msg}',

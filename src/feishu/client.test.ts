@@ -221,4 +221,58 @@ describe('FeishuClient', () => {
     assert.equal(res.missingScope, false)
     assert.match(res.error, /232025/)
   })
+
+  test('sends to a group chat by chat_id and buzzes only the owner', async () => {
+    const calls: Array<{ url: string; body: string }> = []
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      calls.push({ url, body: String(init?.body ?? '') })
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 't', expire: 7200 })
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=chat_id')) {
+        return jsonResp({ code: 0, data: { message_id: 'om_group_1' } })
+      }
+      if (url.includes('/om_group_1/urgent_app?user_id_type=open_id')) {
+        return jsonResp({ code: 0, data: { invalid_user_id_list: [] } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    const res = await new FeishuClient({ fetchFn }).sendReminder(
+      CREDS,
+      { level: 'urgent', title: 'Build', body: 'Done' },
+      { chatId: 'oc_demo_group' }
+    )
+    assert.equal(res.status, 'sent')
+    assert.equal(res.messageId, 'om_group_1')
+    const send = calls.find((c) => c.url.includes('receive_id_type=chat_id'))
+    assert.equal(JSON.parse(send?.body ?? '{}').receive_id, 'oc_demo_group')
+    const buzz = calls.find((c) => c.url.includes('/urgent_app'))
+    assert.deepEqual(JSON.parse(buzz?.body ?? '{}'), { user_id_list: [CREDS.recipientOpenId] })
+  })
+
+  test('treats an owner skipped by urgent_app as a partial delivery', async () => {
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 't', expire: 7200 })
+      if (url.includes('receive_id_type=chat_id')) return jsonResp({ code: 0, data: { message_id: 'om_group_2' } })
+      if (url.includes('/urgent_app')) {
+        return jsonResp({ code: 0, data: { invalid_user_id_list: [CREDS.recipientOpenId] } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    const res = await new FeishuClient({ fetchFn }).sendReminder(
+      CREDS,
+      { level: 'urgent', title: 'Build', body: 'Done' },
+      { chatId: 'oc_demo_group' }
+    )
+    assert.equal(res.status, 'partial')
+    assert.match(res.error ?? '', /not in that chat/)
+  })
+
+  test('adds a notice line to the card', () => {
+    const card = buildReminderCard({ level: 'normal', title: 'T', body: 'B' }, undefined, 'Meant for route steam')
+    const elements = card.elements as Array<{ tag: string; elements?: Array<{ content: string }> }>
+    const note = elements.at(-1)
+    assert.equal(note?.tag, 'note')
+    assert.equal(note?.elements?.[0].content, 'Meant for route steam')
+  })
 })

@@ -170,6 +170,7 @@ export const zh: Record<MessageKey, string> = {
   'client.botInactive': '机器人尚未启用（状态 {status}）。请开启机器人能力并发布版本。',
   'client.urgentFailedCode': '卡片已发送，但 {endpoint} 失败（code {code}）：{msg}',
   'client.urgentFailed': '卡片已发送，但 {endpoint} 失败：{msg}',
+  'client.urgentNotInChat': '卡片已发送，但 {endpoint} 没有加急到你：你不在该会话中。',
   'client.chatsMissingScope': '应用读不到群列表：请在开放平台添加 im:chat:readonly 权限，并发布新版本。',
   'client.chatsFailedCode': '读取群列表失败（code {code}）：{msg}',
   'client.chatsFailed': '读取群列表失败：{msg}',
