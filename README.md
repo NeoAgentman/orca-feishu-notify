@@ -139,7 +139,9 @@ A route is a short name, such as `steam` or `ci-2`, for one Feishu group the bot
 1. In Feishu, add the bot to the group (group settings → **Bots** → add the app).
 2. The app needs the `im:chat:readonly` permission to list its groups. Apps created by QR code since this version have it. For an older app, add it in the Open Platform (**Permissions & Scopes**) and **publish a new version**; until then the Routes card shows a hint instead of the group list.
 3. In the panel, open **Settings → Routes to groups**, press **Refresh group list**, type a route name, pick the group and press **Add route**. **Send test** posts a test reminder through the route.
-4. Send: `node bin/notify.ts --to steam --title "Build finished" --body "..."`.
+4. Send: `node bin/notify.ts --to steam --title "Build finished" --body "..."`. `node bin/notify.ts --list-routes` shows which routes exist.
+
+The setup guide has an optional **Groups** step that walks through the same steps. The agent skill only uses routes listed in your `rules.md`, and asks you before suggesting a new group.
 
 - **Fallback.** If the route does not exist, or the group cannot be reached (for example the bot was removed), the reminder comes to your direct chat with a note naming the route and the reason, and Records shows it as a fallback.
 - **Urgent and phone.** The buzz always goes only to you, on the group message. Feishu can buzz you there only if you are in the group and the group lets the bot buzz (group settings: everyone may send urgent messages, or the bot is an admin). Otherwise the plugin sends you a direct copy that carries the buzz.
