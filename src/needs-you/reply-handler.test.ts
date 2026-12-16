@@ -35,7 +35,7 @@ const SAMPLE_ASKS: OrcaPendingAsk[] = [
 ]
 
 describe('Needs-you interactive cards and secure reply handler', () => {
-  test('extractPendingAsks returns all unanswered asks and excludes answered ones', () => {
+  test('extractPendingAsks keeps only the latest unanswered ask and skips answered ones', () => {
     const events = [
       {
         id: 'e1',
@@ -44,24 +44,53 @@ describe('Needs-you interactive cards and secure reply handler', () => {
       { id: 'e2', data: { answers: 'e1' } },
       {
         id: 'e3',
+        data: { ask: { context: '', questions: [{ prompt: 'Replaced Q', options: [{ label: 'X' }] }] } }
+      },
+      {
+        id: 'e4',
         data: {
           ask: {
             context: 'ctx1',
             questions: [{ prompt: 'Q1', options: [{ label: 'A' }, { label: 'B' }], recommended: 1 }]
           }
         }
-      },
-      {
-        id: 'e4',
-        data: { ask: { context: '', questions: [{ prompt: 'Q2', options: [] }] } }
       }
     ]
     const pending = extractPendingAsks(events)
-    assert.equal(pending.length, 2)
-    assert.equal(pending[0].askEventId, 'e3')
+    assert.equal(pending.length, 1)
+    assert.equal(pending[0].askEventId, 'e4')
     assert.equal(pending[0].recommended, 1)
-    assert.equal(pending[1].askEventId, 'e4')
-    assert.equal(pending[1].options.length, 0)
+
+    assert.deepEqual(extractPendingAsks([...events, { id: 'e5', data: { answers: 'e4' } }]), [])
+  })
+
+  test('extractPendingAsks drops questions closed by leaving Needs you, even if never answered', () => {
+    const ask = (id: string, prompt: string) => ({
+      id,
+      kind: 'commented',
+      data: { ask: { context: '', questions: [{ prompt, options: [{ label: 'A' }, { label: 'B' }] }] } }
+    })
+    const status = (id: string, from: string, to: string) => ({ id, kind: 'status', data: { from, to } })
+    const events = [
+      ask('e1', 'Unanswered, then dropped by the bot'),
+      status('e2', 'waiting', 'needs_you'),
+      status('e3', 'needs_you', 'in_progress'),
+      ask('e4', 'Answered'),
+      status('e5', 'in_progress', 'needs_you'),
+      { id: 'e6', kind: 'commented', data: { text: 'A', answers: 'e4' } },
+      status('e7', 'needs_you', 'in_progress'),
+      { id: 'e8', kind: 'commented', data: { text: 'Comment only, no question' } },
+      status('e9', 'in_progress', 'needs_you')
+    ]
+    // Needs you with only a comment: no question, so no buttons from e1.
+    assert.deepEqual(extractPendingAsks(events), [])
+
+    // Staying in Needs you (needs_you -> needs_you) keeps the open question.
+    const stay = [ask('e1', 'Q'), status('e2', 'in_progress', 'needs_you'), status('e3', 'needs_you', 'needs_you')]
+    assert.deepEqual(
+      extractPendingAsks(stay).map((a) => a.askEventId),
+      ['e1']
+    )
   })
 
   test('buildNeedsYouCard highlights recommended option and never puts answer text in button value', () => {

@@ -103,28 +103,45 @@ function parseAskEvent(ev: Record<string, unknown>): OrcaPendingAsk | null {
   }
 }
 
+function isLeavingNeedsYou(ev: Record<string, unknown>): boolean {
+  if (ev.kind !== 'status' || !isRecord(ev.data)) return false
+  return isNeedsYouStatus(String(ev.data.from ?? '')) && !isNeedsYouStatus(String(ev.data.to ?? ''))
+}
+
 /**
- * Extracts ALL unanswered `ask` events from `orca bot item show <n> --json` in chronological order.
- * An ask is considered answered when a later event has `data.answers === askEventId`.
+ * Index of the first event of the current Needs you round: everything after the last status
+ * change that left Needs you. Questions asked before that were closed by the move, answered or not.
+ */
+function currentRoundStart(events: readonly unknown[]): number {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]
+    if (isRecord(ev) && isLeavingNeedsYou(ev)) return i + 1
+  }
+  return 0
+}
+
+/**
+ * Extracts the unanswered questions of the current Needs you round from
+ * `orca bot item show <n> --json` events, as Orca shows them:
+ * - only events after the last status change that left Needs you count;
+ * - a newer set of questions replaces any earlier one (Orca keeps one set open at a time),
+ *   so only the latest ask event is used;
+ * - it is dropped once a later event has `data.answers === askEventId`.
  */
 export function extractPendingAsks(events: unknown): OrcaPendingAsk[] {
   if (!Array.isArray(events)) return []
-  const answered = new Set<string>()
-  for (const raw of events) {
-    if (!isRecord(raw) || !isRecord(raw.data)) continue
-    if (typeof raw.data.answers === 'string' && raw.data.answers.trim()) {
-      answered.add(raw.data.answers.trim())
-    }
-  }
-  const pending: OrcaPendingAsk[] = []
-  for (const raw of events) {
+  const round = events.slice(currentRoundStart(events))
+  let latest: OrcaPendingAsk | null = null
+  for (const raw of round) {
     if (!isRecord(raw)) continue
-    const ask = parseAskEvent(raw)
-    if (ask && !answered.has(ask.askEventId)) {
-      pending.push(ask)
-    }
+    latest = parseAskEvent(raw) ?? latest
   }
-  return pending
+  if (!latest) return []
+  const askId = latest.askEventId
+  const answered = round.some(
+    (raw) => isRecord(raw) && isRecord(raw.data) && typeof raw.data.answers === 'string' && raw.data.answers.trim() === askId
+  )
+  return answered ? [] : [latest]
 }
 
 export async function fetchOrcaBots(
