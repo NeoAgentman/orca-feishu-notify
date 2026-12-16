@@ -26,6 +26,23 @@ export type FeishuChatSummary = {
   avatar?: string
 }
 
+/** A named route: reminders sent with `--to <name>` go to this group chat. Stored locally only. */
+export type RouteConfig = {
+  name: string
+  chatId: string
+  /** Group name when the route was saved (refreshed whenever the group list is reloaded). */
+  chatName: string
+}
+
+/** The bot's group chats as last loaded for the panel (kept in worker memory only). */
+export type ChatListState = {
+  chats: FeishuChatSummary[]
+  loadedAt?: number
+  error?: string
+  /** True when the app lacks `im:chat:readonly`. */
+  missingScope?: boolean
+}
+
 export type OrcaBotSummary = {
   id: string
   name: string
@@ -195,6 +212,9 @@ export type PluginStateSnapshot = {
   history: DeliveryRecord[]
   replyHistory: ReplyRecord[]
   onboarding: OnboardingSnapshot
+  /** Configured reminder routes (`--to <name>` -> group chat). */
+  routes: RouteConfig[]
+  chatList: ChatListState
 }
 
 export type ManualConfigInput = {
@@ -261,6 +281,9 @@ declare module 'orca' {
     'onboarding.confirm': { input: { id: SetupCheckId; value: boolean }; output: PluginStateSnapshot }
     'onboarding.sendTest': { output: PluginStateSnapshot }
     'onboarding.testReceived': { output: PluginStateSnapshot }
+    'chats.refresh': { output: PluginStateSnapshot }
+    'routes.save': { input: RouteConfig; output: PluginStateSnapshot }
+    'routes.delete': { input: { name: string }; output: PluginStateSnapshot }
     'skill.status': { output: SkillSnapshot }
     'skill.install': { input: { botId: string; overwrite?: boolean }; output: SkillSnapshot }
   }

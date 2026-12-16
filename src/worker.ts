@@ -2,7 +2,14 @@
 // (deliveries, outbox, Needs you push and replies, QR app registration, Feishu long connection)
 // and registers the panel request handlers. Runs on Node inside Orca.
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { OrcaBotSummary, PluginStateSnapshot, QrSessionState, WsStatusSnapshot } from './shared/protocol'
+import type {
+  ChatListState,
+  OrcaBotSummary,
+  PluginStateSnapshot,
+  QrSessionState,
+  WsStatusSnapshot
+} from './shared/protocol'
+import { parseRoutes, refreshRouteChatNames } from './shared/routes'
 import { PLUGIN_VERSION } from './shared/version'
 import { FeishuClient, maskAppId } from './feishu/client'
 import { FeishuWsClient, type WebSocketLike } from './feishu/ws'
@@ -78,6 +85,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   let t: Translate = translator(lang)
   let disposed = false
   let availableBots: OrcaBotSummary[] = []
+  let chatList: ChatListState = { chats: [] }
   let activeWsKey = ''
 
   const ctx: WorkerContext = {
@@ -138,6 +146,25 @@ export default function activate(orca: OrcaWorkerApi): void {
     } catch (err) {
       log(`[bots] Failed to list Orca bots: ${errorMessage(err)}`)
     }
+  }
+
+  /** Reloads the bot's group chats for the routes card and refreshes stored group names. */
+  async function refreshChats(): Promise<void> {
+    const { creds } = await ctx.readCredentials()
+    if (!creds) {
+      chatList = { chats: [], error: t('worker.notConfigured') }
+      return
+    }
+    const res = await feishu.listChats(creds)
+    if (!res.ok) {
+      chatList = { chats: [], error: res.error, ...(res.missingScope ? { missingScope: true } : {}) }
+      log(`[routes] Failed to list group chats${res.missingScope ? ' (missing im:chat:readonly)' : ''}`)
+      return
+    }
+    chatList = { chats: res.chats, loadedAt: nowFn() }
+    const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
+    const refreshed = refreshRouteChatNames(routes, res.chats)
+    if (JSON.stringify(refreshed) !== JSON.stringify(routes)) await orca.storage.set(STORAGE_KEYS.routes, refreshed)
   }
 
   const feishu = new FeishuClient({ fetchFn: overrides.fetchFn, nowFn, getTranslate: ctx.t })
@@ -230,12 +257,13 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function buildSnapshot(): Promise<PluginStateSnapshot> {
     await refreshLang()
-    const [credInfo, settings, selectedBots, rawHistory, rawReplyHistory] = await Promise.all([
+    const [credInfo, settings, selectedBots, rawHistory, rawReplyHistory, rawRoutes] = await Promise.all([
       ctx.readCredentials(),
       ctx.readSettings(),
       readSelectedBots(),
       orca.storage.get(STORAGE_KEYS.history),
-      orca.storage.get(STORAGE_KEYS.replyHistory)
+      orca.storage.get(STORAGE_KEYS.replyHistory),
+      orca.storage.get(STORAGE_KEYS.routes)
     ])
     return {
       version: PLUGIN_VERSION,
@@ -259,7 +287,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       qr: qrManager.getState(),
       history: parseHistory(rawHistory),
       replyHistory: parseReplyHistory(rawReplyHistory),
-      onboarding: await onboarding.snapshot(Boolean(credInfo.creds), settings.replyEnabled)
+      onboarding: await onboarding.snapshot(Boolean(credInfo.creds), settings.replyEnabled),
+      routes: parseRoutes(rawRoutes),
+      chatList: { ...chatList, chats: [...chatList.chats] }
     }
   }
 
@@ -287,6 +317,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     refreshLang,
     refreshTimers,
     refreshAvailableBots,
+    refreshChats,
     syncWsConnection,
     stopWs: () => {
       activeWsKey = ''

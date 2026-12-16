@@ -14,6 +14,7 @@ import type {
   SendTestInput,
   SendTestOutput
 } from '../shared/protocol'
+import { MAX_ROUTES, isValidRouteName, normalizeRouteName, parseRoutes, removeRoute, upsertRoute } from '../shared/routes'
 import { SECRET_KEYS, STORAGE_KEYS, normalizeBotList } from '../store/store'
 import type { WorkerContext } from './context'
 import type { DeliveryService } from './deliveries'
@@ -32,6 +33,7 @@ export type WorkerServices = {
   refreshLang: () => Promise<unknown>
   refreshTimers: () => Promise<void>
   refreshAvailableBots: () => Promise<void>
+  refreshChats: () => Promise<void>
   syncWsConnection: (forceRestart?: boolean) => Promise<void>
   stopWs: () => void
 }
@@ -140,6 +142,35 @@ export function registerPanelHandlers(s: WorkerServices): void {
       'panel'
     )
     return { record }
+  })
+
+  // Routes: named group chats for `--to`
+  handle('chats.refresh', async () => {
+    await s.refreshLang()
+    await s.refreshChats()
+    return ctx.broadcast()
+  })
+
+  handle('routes.save', async (input) => {
+    await s.refreshLang()
+    const t = ctx.t()
+    const name = normalizeRouteName(input?.name)
+    const chatId = trimmed(input?.chatId)
+    if (!isValidRouteName(name)) throw new Error(t('routes.err.name'))
+    if (!chatId) throw new Error(t('routes.err.chat'))
+    const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
+    if (!routes.some((r) => r.name === name) && routes.length >= MAX_ROUTES) {
+      throw new Error(t('routes.err.tooMany', { n: MAX_ROUTES }))
+    }
+    const chatName = trimmed(input?.chatName).slice(0, 200)
+    await orca.storage.set(STORAGE_KEYS.routes, upsertRoute(routes, { name, chatId, chatName }))
+    return ctx.broadcast()
+  })
+
+  handle('routes.delete', async (input) => {
+    const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
+    await orca.storage.set(STORAGE_KEYS.routes, removeRoute(routes, trimmed(input?.name)))
+    return ctx.broadcast()
   })
 
   // Language

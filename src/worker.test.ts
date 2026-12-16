@@ -623,4 +623,47 @@ describe('Feishu Notify worker', () => {
     assert.equal(installed.targets[0]?.status, 'current')
     await assert.rejects(activeWorker.request('skill.install', { botId: 'nope' }), /no longer listed/)
   })
+
+  test('lists group chats for routes and saves routes with the chosen group', async () => {
+    let scopeGranted = false
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_r', expire: 7200 })
+      if (url.includes('/open-apis/im/v1/chats')) {
+        if (!scopeGranted) {
+          return jsonResp({ code: 99991672, msg: 'Access denied. One of the following scopes is required: [im:chat:readonly]' }, 400)
+        }
+        return jsonResp({ code: 0, data: { has_more: false, items: [{ chat_id: 'oc_demo_steam', name: 'Steam renamed' }] } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000, systemLocale: 'en-US' })
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_test_app', [SECRET_KEYS.appSecret]: 'sec_test_secret' },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_me' } }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    const denied = await activeWorker.request('chats.refresh')
+    assert.equal(denied.chatList.missingScope, true)
+    assert.match(denied.chatList.error ?? '', /im:chat:readonly/)
+    assert.deepEqual(denied.chatList.chats, [])
+
+    await assert.rejects(
+      () => activeWorker!.request('routes.save', { name: 'Bad Name', chatId: 'oc_demo_steam', chatName: 'x' }),
+      /lower-case letters/
+    )
+    const saved = await activeWorker.request('routes.save', { name: 'Steam', chatId: 'oc_demo_steam', chatName: 'Steam' })
+    assert.deepEqual(saved.routes, [{ name: 'steam', chatId: 'oc_demo_steam', chatName: 'Steam' }])
+
+    scopeGranted = true
+    const listed = await activeWorker.request('chats.refresh')
+    assert.equal(listed.chatList.missingScope, undefined)
+    assert.deepEqual(listed.chatList.chats, [{ chatId: 'oc_demo_steam', name: 'Steam renamed' }])
+    assert.equal(listed.routes[0].chatName, 'Steam renamed')
+
+    const removed = await activeWorker.request('routes.delete', { name: 'steam' })
+    assert.deepEqual(removed.routes, [])
+    assert.deepEqual(activeWorker.refusals, [])
+  })
 })

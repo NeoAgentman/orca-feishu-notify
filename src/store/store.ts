@@ -1,5 +1,6 @@
 // Storage helpers for history (last 20 records), reply history (last 10),
-// tracked Needs-you card map (max 200), and 24-hour deduplication.
+// tracked Needs-you card map (max 200), and 24-hour deduplication. Routes (`feishu.routes`)
+// are parsed by shared/routes.ts.
 import type { DeliveryRecord, FeishuDomain, ReplyRecord } from '../shared/protocol'
 
 export const MAX_HISTORY = 20
@@ -13,7 +14,8 @@ export const STORAGE_KEYS = {
   replyHistory: 'feishu.replyHistory',
   cardMap: 'feishu.cardMap',
   selectedBots: 'feishu.selectedBots',
-  dedupe: 'feishu.dedupe'
+  dedupe: 'feishu.dedupe',
+  routes: 'feishu.routes'
 } as const
 
 export const SECRET_KEYS = {
