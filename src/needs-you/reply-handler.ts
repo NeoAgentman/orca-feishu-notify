@@ -261,11 +261,14 @@ export class NeedsYouReplyHandler {
         return { toast: { type: 'info', content: this.t('reply.alreadyAnswered') } }
       }
     } else {
-      targetAsk =
-        pendingAsks.find((a) => input.trackedAskIds.includes(a.askEventId)) ?? pendingAsks[0]
+      // Only the question this card showed, if it is still open. A reply to an older card is
+      // passed on as text, never mapped onto a newer question it did not show.
+      targetAsk = pendingAsks.find((a) => input.trackedAskIds.includes(a.askEventId))
     }
 
-    const askKey = `${ownerName.toLowerCase()}:${input.itemNumber}:${targetAsk?.askEventId ?? 'card'}`
+    // Without an open question, each card is its own round: key on the card so a reply to a
+    // later card about the same item is not taken for a duplicate.
+    const askKey = `${ownerName.toLowerCase()}:${input.itemNumber}:${targetAsk?.askEventId ?? `card-${input.cardMessageId}`}`
 
     let answerText: string
     if (input.source === 'button') {

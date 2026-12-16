@@ -373,6 +373,60 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     assert.equal(replies[0].status, 'replied')
   })
 
+  test('quote replies go to the question their card showed, and comment-only cards are answered per card', async () => {
+    const cards: Record<string, TrackedNeedsYouCard> = {
+      om_old: { messageId: 'om_old', itemNumber: 42, botName: 'Assistant', title: 'T', askEventIds: ['e1'], createdAt: 1 },
+      om_note1: { messageId: 'om_note1', itemNumber: 42, botName: 'Assistant', title: 'T', askEventIds: [], createdAt: 2 },
+      om_note2: { messageId: 'om_note2', itemNumber: 42, botName: 'Assistant', title: 'T', askEventIds: [], createdAt: 3 }
+    }
+    let events: unknown[] = []
+    const sends: string[] = []
+    const replies: ReplyRecord[] = []
+    const handler = new NeedsYouReplyHandler({
+      getRecipientOpenId: async () => 'ou_owner',
+      getSelectedBots: async () => ['Assistant'],
+      findTrackedCard: async (id) => cards[id],
+      updateCard: async () => ({ ok: true }),
+      recordReply: async (r) => {
+        replies.push(r)
+      },
+      execOrca: async (args) => {
+        if (args[0] === 'bot') return JSON.stringify({ ok: true, result: { item: SAMPLE_ITEM, events } })
+        sends.push(args.join(' '))
+        return JSON.stringify({ ok: true })
+      }
+    })
+    const quote = (parentId: string, text: string) =>
+      handler.handleEvent({
+        header: { event_type: 'im.message.receive_v1' },
+        event: {
+          sender: { sender_id: { open_id: 'ou_owner' } },
+          message: { chat_type: 'p2p', message_type: 'text', parent_id: parentId, content: JSON.stringify({ text }) }
+        }
+      })
+
+    // An old card's "2" is not mapped onto the newer question e5 it never showed.
+    events = [
+      { id: 'e5', kind: 'commented', data: { ask: { context: '', questions: [{ prompt: 'New Q', options: [{ label: 'N1' }, { label: 'N2' }] }] } } }
+    ]
+    await quote('om_old', '2')
+    assert.equal(replies.at(-1)?.answer, '2')
+    assert.equal(replies.at(-1)?.askEventId, undefined)
+
+    // Two comment-only rounds on the same item: each card's reply is sent.
+    events = [{ id: 'e9', kind: 'status', data: { from: 'in_progress', to: 'needs_you' } }]
+    await quote('om_note1', 'first answer')
+    await quote('om_note2', 'second answer')
+    assert.deepEqual(
+      replies.slice(-2).map((r) => [r.answer, r.status]),
+      [
+        ['first answer', 'replied'],
+        ['second answer', 'replied']
+      ]
+    )
+    assert.equal(sends.length, 3)
+  })
+
   test('a failed write-back says why in the toast', async () => {
     const replies: ReplyRecord[] = []
     const cardUpdates: string[] = []
