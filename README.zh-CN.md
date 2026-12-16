@@ -132,6 +132,8 @@ node bin/notify.ts \
 
 macOS 和 Linux 上也可以直接运行 `./bin/notify.ts`。Windows 不支持 shebang，请用 `node bin/notify.ts`。
 
+**固定路径**：插件每次启动都会把 CLI 复制到 `~/.feishu-notify/bin/notify.ts`（Windows：`%USERPROFILE%\.feishu-notify\bin\notify.ts`），旁边放一个让 Node 能单独运行它的 `package.json`。已安装的插件放在以版本内容哈希命名的目录里，每次更新都会变，所以脚本和 agent 应该调用这份固定副本：`node ~/.feishu-notify/bin/notify.ts --title ...`。
+
 ### 按路由发到群
 
 路由就是给机器人所在的某个飞书群起的短名，例如 `steam`、`ci-2`。用 `--to <路由名>`（或 JSON 里的 `"to"`）发的提醒会进对应的群；不带时照旧私信给你。
@@ -158,11 +160,15 @@ macOS 和 Linux 上也可以直接运行 `./bin/notify.ts`。Windows 不支持 s
 
 ### 给 Orca Bot 用的 agent 技能
 
-`skills/feishu-notify/` 告诉 agent 什么时候该提醒你、怎么提醒（通过 `bin/notify.ts` 写入发件箱）。在引导的**技能**一步可以一键安装：插件会把它复制到 `~/.orca/bots/<bot>/skills/feishu-notify/`，并填好插件路径和你的发件箱目录。
+`skills/feishu-notify/` 告诉 agent 什么时候该提醒你、怎么提醒（通过固定路径的 CLI 副本 `~/.feishu-notify/bin/notify.ts` 写入发件箱）。在引导的**技能**一步可以一键安装：插件会把它复制到 `~/.orca/bots/<bot>/skills/feishu-notify/`，并填好 `notify.ts` 的完整路径和你的发件箱目录。
 
-手动安装：把 `SKILL.md` 和 `rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`，再把其中的 `<plugin-dir>` 换成插件目录。
+手动安装：把 `SKILL.md` 和 `rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`。Windows 上把 `~/.feishu-notify/bin/notify.ts` 换成完整路径。
 
-agent 第一次要发提醒时，会先问你哪些情况用哪一级、是否允许电话加急，并把回答保存到 `~/.feishu-notify/rules.md`。之后可以直接改这个文件，或让 agent 帮你改。
+**自动更新**：插件会记下它安装的每个技能文件的指纹。插件更新带来新版技能时，下次启动会把你没改过的文件换成新版；改过的文件保留不动，引导的**技能**一步会把这个 Bot 标成「技能有新版，你的副本改过」，并提供「查看差异」和「覆盖我的副本」。插件只会写 `SKILL.md` 和 `rules.template.md`，目录里的其他文件不动。
+
+0.4.1 及更早版本装的技能指向插件的旧目录，也没有指纹。0.4.2 第一次启动时，插件把每个文件里的旧插件目录和发件箱换回模板原样，再和那些版本发布的模板比对：对得上说明没改过，就自动更新；对不上就当作改过，只做提示。
+
+agent 第一次要发提醒时，会先问你哪些情况用哪一级、是否允许电话加急，并把回答保存到 `~/.feishu-notify/rules.md`。之后可以直接改这个文件，或让 agent 帮你改。插件从不修改 `rules.md`。规则模板带版本行（`<!-- feishu-notify-rules: 2 -->`）；你的 `rules.md` 比模板旧时，agent 会列出新内容、先问你再加，引导的**技能**一步也会提示。
 
 ## 配置
 
@@ -225,6 +231,7 @@ flowchart LR
 - **发送**：worker 用非递归的文件监听盯着发件箱，新文件基本即时发出。定时扫描作为兜底，监听中断时也会重新建立。每个文件只发一次，然后移入 `sent/` 或 `failed/`。
 - **Needs you**：worker 通过 `orca` 命令轮询所选 Bot，每个新事项发一张卡片，并记住最多 200 张卡片以便之后更新。
 - **回复**：worker 保持一条飞书长连接（不需要公网地址或服务器），通过它接收 `card.action.trigger` 回调和 `im.message.receive_v1` 事件。断线后指数退避重连，最长间隔 60 秒。
+- **启动时**：worker 刷新 `~/.feishu-notify/bin/` 里的 CLI 副本，并更新没被改过的已装 agent 技能（见[给 Orca Bot 用的 agent 技能](#给-orca-bot-用的-agent-技能)）。
 
 ## 安全与隐私
 

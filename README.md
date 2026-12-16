@@ -132,6 +132,8 @@ node bin/notify.ts \
 
 On macOS and Linux you can also run `./bin/notify.ts` directly. Windows has no shebang support, so use `node bin/notify.ts`.
 
+**Fixed path.** Every time it starts, the plugin copies the CLI to `~/.feishu-notify/bin/notify.ts` (`%USERPROFILE%\.feishu-notify\bin\notify.ts` on Windows), next to a `package.json` that lets Node run it on its own. An installed plugin lives in a folder named after its version's content hash, which changes with every update, so scripts and agents should call the fixed copy: `node ~/.feishu-notify/bin/notify.ts --title ...`.
+
 ### Routes to group chats
 
 A route is a short name, such as `steam` or `ci-2`, for one Feishu group the bot is in. Reminders sent with `--to <route>` (or `"to"` in the JSON file) go to that group; reminders without it still come to your direct chat.
@@ -158,11 +160,15 @@ Before an answer is written back, the plugin checks that it came from your `open
 
 ### Agent skill for Orca bots
 
-`skills/feishu-notify/` tells an agent when to send a reminder and how (by writing to the outbox through `bin/notify.ts`). Install it with one click in the guide's **Skill** step. The plugin copies it to `~/.orca/bots/<bot>/skills/feishu-notify/` and fills in the plugin path and your outbox folder.
+`skills/feishu-notify/` tells an agent when to send a reminder and how (by writing to the outbox through the fixed CLI copy, `~/.feishu-notify/bin/notify.ts`). Install it with one click in the guide's **Skill** step. The plugin copies it to `~/.orca/bots/<bot>/skills/feishu-notify/` and fills in the full path of `notify.ts` and your outbox folder.
 
-To install it by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/` and replace `<plugin-dir>` with the plugin's folder.
+To install it by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/`. On Windows, replace `~/.feishu-notify/bin/notify.ts` with the full path.
 
-The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed. It saves your answers in `~/.feishu-notify/rules.md`. Edit that file, or ask the agent to change it, at any time.
+**Updates.** The plugin keeps a fingerprint of each skill file it installs. When a plugin update brings a new skill, the next start replaces the files you have not edited. Files you edited are kept, and the guide's **Skill** step marks the bot **New version available; your copy was edited**, with **View changes** and **Overwrite my copy**. Only `SKILL.md` and `rules.template.md` are ever written; other files in the folder are left alone.
+
+Skills installed by 0.4.1 or earlier point at the plugin's old folder and have no fingerprints. On the first start of 0.4.2 the plugin puts the old plugin folder and outbox back into each file and compares the result with the templates those releases shipped. A match means the copy was not edited, so it is updated; otherwise it is treated as edited and only flagged.
+
+The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed. It saves your answers in `~/.feishu-notify/rules.md`. Edit that file, or ask the agent to change it, at any time. The plugin never changes `rules.md`. The rules template carries a version line (`<!-- feishu-notify-rules: 2 -->`); when your `rules.md` is older, the agent lists what is new and asks before adding it, and the guide's **Skill** step says so too.
 
 ## Configuration
 
@@ -225,6 +231,7 @@ flowchart LR
 - **Sending.** The worker watches the outbox folder with a non-recursive file watch and sends new files almost immediately. A periodic scan is a fallback that also restarts the watch if it stopped. Each file is sent once, then moved to `sent/` or `failed/`.
 - **Needs you.** The worker polls the selected bots through the `orca` CLI and sends one card per new item. It remembers up to 200 cards so it can update them later.
 - **Replies.** The worker keeps a Feishu WebSocket long connection (no public URL or server needed) and receives `card.action.trigger` callbacks and `im.message.receive_v1` events through it. It reconnects with exponential backoff, up to 60 seconds between attempts.
+- **Start-up.** The worker refreshes the CLI copy in `~/.feishu-notify/bin/` and updates installed agent skills that nobody edited (see [Agent skill for Orca bots](#agent-skill-for-orca-bots)).
 
 ## Security & privacy
 
