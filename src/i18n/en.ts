@@ -458,6 +458,7 @@ export const en = {
   'card.notFoundTitle': 'Item no longer exists: #{n} {title}',
   'card.notFoundBody': 'Item #{n} could not be found in Orca; it may have been deleted.',
   'card.notFoundNote': 'From {bot}; buttons removed.',
+  'card.status.planned': 'Planned',
   'card.status.in_progress': 'In progress',
   'card.status.done': 'Done',
   'card.status.closed': 'Closed',

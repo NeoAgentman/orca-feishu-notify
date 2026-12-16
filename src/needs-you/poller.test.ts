@@ -6,6 +6,7 @@ import type { DeliveryRecord, ReplyRecord } from '../shared/protocol'
 import { STORAGE_KEYS, parseCardMap, type TrackedNeedsYouCard } from '../store/store'
 import type { WorkerContext } from '../worker/context'
 import type { DeliveryService } from '../worker/deliveries'
+import { buildClosedNeedsYouCard } from './cards'
 import type { ExecOrcaFn } from './orca-cli'
 import { MAX_CARD_UPDATE_FAILURES, NeedsYouPoller, TRACKED_CARD_MAX_AGE_MS } from './poller'
 
@@ -632,5 +633,25 @@ describe('NeedsYouPoller tracked card reconciliation', () => {
     const stored = parseCardMap(harness.storage.get(STORAGE_KEYS.cardMap))
     assert.equal(stored.find((c) => c.messageId === 'om_comment_round1')?.closedReason, 'replied')
     assert.equal(stored.find((c) => c.messageId === 'om_comment_round2')?.closedReason, 'handled_in_orca')
+  })
+
+  test('formats planned status in zh and en and falls back to the raw value for unknown statuses', () => {
+    const zhPlanned = buildClosedNeedsYouCard(
+      { reason: 'handled_in_orca', botName: 'Assistant', itemNumber: 10, title: 'Roadmap', status: 'planned' },
+      translator('zh')
+    )
+    assert.ok(cardText(zhPlanned).includes('已计划'))
+
+    const enPlanned = buildClosedNeedsYouCard(
+      { reason: 'handled_in_orca', botName: 'Assistant', itemNumber: 10, title: 'Roadmap', status: 'planned' },
+      translator('en')
+    )
+    assert.ok(cardText(enPlanned).includes('Planned'))
+
+    const unknownStatus = buildClosedNeedsYouCard(
+      { reason: 'handled_in_orca', botName: 'Assistant', itemNumber: 10, title: 'Roadmap', status: 'archived_later' },
+      translator('en')
+    )
+    assert.ok(cardText(unknownStatus).includes('archived_later'))
   })
 })

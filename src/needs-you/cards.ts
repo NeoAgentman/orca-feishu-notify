@@ -156,6 +156,7 @@ export type ClosedCardParams =
     }
 
 const STATUS_LABEL_KEYS: Record<string, MessageKey> = {
+  planned: 'card.status.planned',
   in_progress: 'card.status.in_progress',
   done: 'card.status.done',
   closed: 'card.status.closed',

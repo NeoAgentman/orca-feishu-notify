@@ -241,6 +241,7 @@ export const zh: Record<MessageKey, string> = {
   'card.notFoundTitle': '事项已不存在：#{n} {title}',
   'card.notFoundBody': 'Orca 中已找不到事项 #{n}，可能已被删除。',
   'card.notFoundNote': '来自 {bot}，按钮已移除。',
+  'card.status.planned': '已计划',
   'card.status.in_progress': '进行中',
   'card.status.done': '已完成',
   'card.status.closed': '已关闭',
