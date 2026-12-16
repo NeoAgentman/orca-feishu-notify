@@ -13,6 +13,7 @@ Include what you found, how to reproduce it, and what an attacker could do with 
 ## How the plugin handles your data
 
 - **Credentials.** The App ID and App Secret are stored only in Orca's encrypted secret storage (`secrets:own`). The panel never shows the App Secret and never sends it to the panel process.
+- **Agent status events.** The plugin asks for `agent:read` and subscribes to `agent.status.changed` only so that agent activity starts its background worker. The handler does nothing: the event's content (workspace, pane, title, state) is not read, logged, stored or sent anywhere.
 - **Who can reply.** Card button clicks and messages are accepted only from the owner's `open_id` (the person who created the app by scanning the QR code, or the one entered in manual setup). Anything else is ignored. Button payloads carry only identifiers (`kind`, bot name, item number, question id, option index), never answer text, and every answer is re-checked against the live Needs you item before it is written back to Orca.
 - **No free-form chat.** Messages that do not quote a Needs you card are dropped silently. The bot never runs commands from Feishu.
 - **Logs.** The plugin logs reminder titles, bot names, route names, outbox file names and paths, the folder it copies the CLI into, the names of the skill files it updates, and delivery status (never group chat ids), but never message bodies, reply text or secrets.

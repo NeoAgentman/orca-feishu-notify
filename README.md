@@ -43,6 +43,9 @@ The plugin asks for these capabilities:
 | `storage:own` | Non-secret settings, recent records, dedupe keys, guide progress |
 | `settings:own` | Reading and updating the plugin's settings |
 | `notifications:show` | Desktop notifications for setup results and delivery errors |
+| `agent:read` | Only to wake the plugin's background worker when an agent changes status (see **Background start** under [How it works](#how-it-works)). The event's content is not read, logged or stored |
+
+**Upgrading from 0.4.2 or earlier:** `agent:read` is new, so Orca asks you to approve the plugin once more after the update.
 
 ## Quick start
 
@@ -104,7 +107,7 @@ Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`)
 
 - **Write atomically.** Write the file under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still cannot be parsed after about 10 seconds are moved to `failed/`.
 - **Archives.** Processed files move to `sent/` or `failed/`; a failed file gets a `.error.json` file next to it that explains the error. Archives older than the retention setting are deleted. Unsent files at the top level are never deleted.
-- **Orca closed?** Reminders wait in the outbox and are sent when Orca starts.
+- **Orca closed?** Reminders wait in the outbox and are sent when the plugin's worker next starts (see **Background start** under [How it works](#how-it-works)), each only once.
 - **Route list.** The plugin keeps `.routes.json` in the outbox folder up to date with your route names and group names (no group ids) for `notify.ts --list-routes`. Files starting with `.` are never sent.
 
 ### CLI
@@ -231,6 +234,7 @@ flowchart LR
 - **Sending.** The worker watches the outbox folder with a non-recursive file watch and sends new files almost immediately. A periodic scan is a fallback that also restarts the watch if it stopped. Each file is sent once, then moved to `sent/` or `failed/`.
 - **Needs you.** The worker polls the selected bots through the `orca` CLI and sends one card per new item. It remembers up to 200 cards so it can update them later.
 - **Replies.** The worker keeps a Feishu WebSocket long connection (no public URL or server needed) and receives `card.action.trigger` callbacks and `im.message.receive_v1` events through it. It reconnects with exponential backoff, up to 60 seconds between attempts.
+- **Background start.** Orca runs a plugin's worker only when it is needed (a command, an event it subscribed to, or a panel request) and stops it after it has been idle. Feishu Notify subscribes to agent status events (`agent.status.changed`), so any agent starting, finishing or waiting starts the worker in the background, and you do not need to open the panel. The events are only a wake-up signal; the plugin ignores their content. When Orca stops the worker, it finishes the reminder it is sending, then closes the file watch and the long connection; on the next start it sends whatever waited in the outbox meanwhile, without sending anything twice.
 - **Start-up.** The worker refreshes the CLI copy in `~/.feishu-notify/bin/` and updates installed agent skills that nobody edited (see [Agent skill for Orca bots](#agent-skill-for-orca-bots)).
 
 ## Security & privacy
@@ -249,6 +253,7 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 | The test reminder does not arrive | Run the guide's **Checks** step. Make sure the bot capability is enabled, `im:message` and `im:message:send_as_bot` are granted, and **a version is published** (Open Platform → Version Management). The app must be available to you |
 | "Card callback" or "Message event" stays "Not yet" | In the Open Platform, open **Events & Callbacks**, choose **Receive events through persistent connection** for both events and callbacks, then add the `im.message.receive_v1` event and the `card.action.trigger` callback. Add the `im:message.p2p_msg:readonly` permission. **Publish a new version** after any change. Then press **Send again** in the guide |
 | Buttons on Needs you cards do nothing | The long connection must be connected (shown as "WS: Connected" in Records). Check that **Reply to Needs you from Feishu** is on and the bot is selected under Watched Bots |
+| Reminders are only sent after I open the panel | After upgrading from 0.4.2 or earlier, approve the plugin again in Orca (the new `agent:read` permission). Right after Orca starts, the worker waits for the first agent status change or for the panel to open (see [Limitations](#limitations)) |
 | No replies while Orca is closed | Expected. The long connection runs inside Orca, so clicks and replies are only received while Orca is open |
 | Urgent or phone buzz fails | Grant `im:message.urgent`, `im:message.urgent:sms` and `im:message.urgent:phone`, and publish a new version. Urgent buzzes use your organization's quota |
 | The Routes card says the app cannot read its group list | Add the `im:chat:readonly` permission in the Open Platform (no admin review; takes effect once added, otherwise publish a new version), then press **Refresh group list** |
@@ -259,6 +264,7 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 ## Limitations
 
 - **Orca must be running** to send reminders and to receive answers. Reminders written while Orca is closed are sent later; button clicks made while it is closed are lost.
+- **Background start needs agent activity.** Right after Orca starts, or after Orca stopped the idle worker, the worker runs again only on the next agent status change or when you open the panel. Until then reminders wait in the outbox (they are sent on start) and Feishu button clicks or quoted replies are not received. Needs you items come from agents, so an agent changing status starts the worker before they appear.
 - **Plain messages are ignored.** Only answers to Needs you cards (buttons or quoted replies) are accepted. Anything else is dropped silently.
 - **One recipient**: the owner who created or configured the app. Routes post to groups, but buzzes and Needs you cards only ever go to the owner.
 - **Urgent permissions cannot be detected automatically.** Checking them would mean sending a real buzz, so you confirm them by hand in the guide.

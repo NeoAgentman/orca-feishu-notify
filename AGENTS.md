@@ -18,9 +18,10 @@ How it runs inside Orca (see `orca-plugin.json`, manifest v2):
 | `id` | `feishu-notify` | Plugin id. Never change it. |
 | `execution` | `trusted-worker` | `main` runs in a separate Node.js process on the Orca host |
 | `main` | `src/worker.ts` | Worker entry: builds the context, wires services, registers panel handlers |
+| `contributes.events` | `agent.status.changed` | Only wakes the worker in the background; the handler ignores the event |
 | `contributes.panels[0].entry` | `src/panel/index.ts` | HTML side panel (Records, Settings, setup guide) |
 | `contributes.settings` | `outboxDir`, `scanIntervalSeconds`, `retentionDays`, `needsYouEnabled`, `needsYouBotName` (legacy), `needsYouIntervalSeconds`, `replyEnabled`, `language` | User settings; keys are persisted |
-| `capabilities` | `secrets:own`, `storage:own`, `settings:own`, `notifications:show` | Everything the plugin may do; adding one changes what users must approve |
+| `capabilities` | `secrets:own`, `storage:own`, `settings:own`, `notifications:show`, `agent:read` | Everything the plugin may do; adding one changes what users must approve |
 | `engines.orca` | `>=1.4.246` | Minimum Orca version |
 
 The plugin ships as plain TypeScript with **no runtime dependencies**; Orca runs the `.ts` sources directly.
