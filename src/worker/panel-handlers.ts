@@ -243,4 +243,8 @@ export function registerPanelHandlers(s: WorkerServices): void {
     await s.refreshLang()
     return s.onboarding.installSkill(input?.botId, input?.overwrite === true)
   })
+  handle('skill.diff', async (input) => {
+    await s.refreshLang()
+    return s.onboarding.skillDiff(input?.botId)
+  })
 }

@@ -16,7 +16,8 @@ import { readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { OrcaBotSummary, SkillSnapshot, SkillTarget, SkillTargetStatus } from '../shared/protocol'
+import { diffHunks, diffLines } from '../shared/diff'
+import type { OrcaBotSummary, SkillDiff, SkillSnapshot, SkillTarget, SkillTargetStatus } from '../shared/protocol'
 import { writeFileAtomic } from './atomic-write'
 import { cliPath } from './cli-sync'
 import { fingerprint } from './fingerprint'
@@ -376,4 +377,20 @@ export async function syncInstalledSkills(
     if (updated.length > 0 || edited.length > 0) changes.push({ botName: home.name, updated, edited })
   }
   return { records: changed ? next : records, changes }
+}
+
+/** How the installed copy differs from the new version, for the guide's "View changes". */
+export async function getSkillDiff(paths: SkillPaths, botId: string, outboxDir: string): Promise<SkillDiff> {
+  const latest = await readSkillSource(paths, outboxDir)
+  if (!latest) throw new SkillInstallError('noSource', 'Skill files not found next to the plugin.')
+  const home = await findBotHome(paths.botsRoot, botId)
+  if (!home) throw new SkillInstallError('noHome', 'Home folder of the bot not found.')
+  const installed = await readInstalled(skillDir(home))
+  const files: SkillDiff['files'] = []
+  for (const file of SKILL_FILES) {
+    const text = installed[file]
+    if (text === latest[file]) continue
+    files.push({ file, hunks: diffHunks(diffLines(text ?? '', latest[file])), ...(text === null ? { missing: true } : {}) })
+  }
+  return { botId, files }
 }

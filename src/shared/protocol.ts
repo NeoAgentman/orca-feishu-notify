@@ -1,6 +1,8 @@
 // Shared types for Feishu Notify: the panel <-> worker request/event contract (declared on the
 // `orca` module so both sides are typed end to end) and the records kept in plugin storage.
 // Storage records are `type` aliases (not interfaces) so they are assignable to Orca's JsonValue.
+import type { DiffHunk } from './diff'
+
 export type FeishuDomain = 'feishu' | 'lark'
 
 export type ReminderLevel = 'normal' | 'urgent' | 'phone'
@@ -198,6 +200,12 @@ export type SkillSnapshot = {
   rules?: SkillRulesInfo
 }
 
+/** How each skill file installed for a bot differs from the new version (only files that differ). */
+export type SkillDiff = {
+  botId: string
+  files: { file: string; hunks: DiffHunk[]; missing?: boolean }[]
+}
+
 export type SkillRulesInfo = {
   /** Version marker in rules.md, or null when it has none (written from the first template). */
   version: number | null
@@ -313,6 +321,7 @@ declare module 'orca' {
     'routes.test': { input: { name: string }; output: SendTestOutput }
     'skill.status': { output: SkillSnapshot }
     'skill.install': { input: { botId: string; overwrite?: boolean }; output: SkillSnapshot }
+    'skill.diff': { input: { botId: string }; output: SkillDiff }
   }
 
   interface PluginPanelEvents {

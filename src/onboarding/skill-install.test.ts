@@ -8,6 +8,7 @@ import {
   findBotHome,
   findPluginDir,
   fingerprint,
+  getSkillDiff,
   getSkillStatus,
   installSkill,
   parseSkillInstalls,
@@ -163,6 +164,24 @@ describe('skill install', () => {
     await assert.rejects(readFile(join(beta, 'SKILL.md'), 'utf8'))
     assert.equal(result.records['bot-2'], undefined)
     assert.deepEqual(Object.keys(parseSkillInstalls(JSON.parse(JSON.stringify(result.records)))), ['bot-1'])
+  })
+
+  test('shows how an edited copy differs from the new version', async () => {
+    const paths = await fixture()
+    const target = join(paths.botsRoot, 'beta', 'skills', 'feishu-notify')
+    await installSkill(paths, bot('bot-2', 'Beta'), '~/o', false, {}, 1)
+    await writeFile(join(target, 'SKILL.md'), 'my line\n')
+    await rm(join(target, 'rules.template.md'))
+    const diff = await getSkillDiff(paths, 'bot-2', '~/o')
+    const cli = join(paths.homeDir, '.feishu-notify', 'bin', 'notify.ts')
+    assert.equal(diff.botId, 'bot-2')
+    assert.deepEqual(diff.files[0], {
+      file: 'SKILL.md',
+      hunks: [{ skipped: 0, lines: [{ kind: 'removed', text: 'my line' }, { kind: 'added', text: `run node ${cli}` }] }]
+    })
+    assert.equal(diff.files[1]?.file, 'rules.template.md')
+    assert.equal(diff.files[1]?.missing, true)
+    await assert.rejects(getSkillDiff(paths, 'bot-9', '~/o'), /not found/)
   })
 
   test('parses stored fingerprints defensively', () => {

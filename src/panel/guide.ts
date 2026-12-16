@@ -4,6 +4,7 @@ import type {
   OnboardingStep,
   PluginStateSnapshot,
   SetupCheck,
+  SkillDiff,
   SkillSnapshot,
   SkillTarget
 } from '../shared/protocol'
@@ -17,6 +18,7 @@ const STEPS: readonly OnboardingStep[] = ['welcome', 'app', 'checks', 'settings'
 let skillInfo: SkillSnapshot | null = null
 let skillLoading = false
 let skillFeedback: { tone: 'success' | 'error'; text: string } | null = null
+let skillDiff: SkillDiff | null = null
 let testTrouble = false
 
 function go(step: OnboardingStep): void {
@@ -314,8 +316,49 @@ function loadSkillInfo(): void {
     })
 }
 
+function toggleDiff(target: SkillTarget): void {
+  if (skillDiff?.botId === target.botId) {
+    skillDiff = null
+    requestRender()
+    return
+  }
+  skillFeedback = null
+  void runAction(async () => {
+    try {
+      skillDiff = await orca.plugin.request('skill.diff', { botId: target.botId })
+    } catch (err) {
+      skillFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
+    }
+  })
+}
+
+function renderSkillDiff(diff: SkillDiff): HTMLElement {
+  const blocks: HTMLElement[] = []
+  for (const f of diff.files) {
+    const lines: HTMLElement[] = []
+    for (const hunk of f.hunks) {
+      if (hunk.skipped > 0) lines.push(el('div', { class: 'diff-skip' }, tx('guide.skill.diffSkipped', { count: String(hunk.skipped) })))
+      for (const line of hunk.lines) {
+        const [cls, mark] = line.kind === 'added' ? ['diff-add', '+ '] : line.kind === 'removed' ? ['diff-del', '- '] : ['', '  ']
+        lines.push(el('div', { class: `diff-line ${cls}` }, mark + line.text))
+      }
+    }
+    blocks.push(
+      el('div', { class: 'check-label' }, f.missing ? tx('guide.skill.diffMissing', { file: f.file }) : f.file),
+      el('div', { class: 'code-block diff' }, ...lines)
+    )
+  }
+  return el(
+    'div',
+    { class: 'guide-stack' },
+    el('div', { class: 'muted' }, diff.files.length > 0 ? tx('guide.skill.diffLegend') : tx('guide.skill.diffNone')),
+    ...blocks
+  )
+}
+
 function installFor(target: SkillTarget, overwrite: boolean): void {
   skillFeedback = null
+  skillDiff = null
   void runAction(async () => {
     try {
       skillInfo = await orca.plugin.request('skill.install', { botId: target.botId, ...(overwrite ? { overwrite: true } : {}) })
@@ -342,7 +385,17 @@ function renderSkillTarget(t: SkillTarget, sourceFound: boolean): HTMLElement {
       : t.status === 'outdated'
         ? button(tx('guide.skill.update'), 'primary', () => installFor(t, false), !sourceFound)
         : t.status === 'modified'
-          ? button(tx('guide.skill.overwrite'), '', () => installFor(t, true), !sourceFound)
+          ? el(
+              'div',
+              { class: 'row' },
+              button(
+                tx(skillDiff?.botId === t.botId ? 'guide.skill.hideDiff' : 'guide.skill.viewDiff'),
+                '',
+                () => toggleDiff(t),
+                !sourceFound
+              ),
+              button(tx('guide.skill.overwrite'), '', () => installFor(t, true), !sourceFound)
+            )
           : null
   return el(
     'li',
@@ -390,12 +443,14 @@ function renderSkill(): HTMLElement {
         ? el('div', { class: 'muted' }, tx('guide.skill.noBots'))
         : el('ul', { class: 'check-list' }, ...info.targets.map((t) => renderSkillTarget(t, info.sourceFound)))
     )
+    if (skillDiff) body.push(renderSkillDiff(skillDiff))
     body.push(
       el(
         'div',
         { class: 'row' },
         button(tx('guide.skill.refresh'), '', () => {
           skillInfo = null
+          skillDiff = null
           loadSkillInfo()
         })
       )
@@ -485,6 +540,7 @@ export function renderGuide(s: PluginStateSnapshot): HTMLElement {
   if (step !== 'skill') {
     skillInfo = null
     skillFeedback = null
+    skillDiff = null
   }
   const body =
     step === 'welcome'

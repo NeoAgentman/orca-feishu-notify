@@ -310,6 +310,11 @@ export const STYLES = `
     word-break: break-all;
     user-select: text;
   }
+  .diff { padding: 6px 0; overflow-x: auto; white-space: normal; }
+  .diff-line { white-space: pre-wrap; word-break: break-all; padding: 0 10px; }
+  .diff-add { background: rgba(34, 197, 94, 0.16); }
+  .diff-del { background: rgba(239, 68, 68, 0.16); }
+  .diff-skip { padding: 2px 10px; opacity: 0.6; font-style: italic; }
   .guide-details {
     border: 1px solid var(--orca-border, #2a2f3a);
     border-radius: calc(var(--orca-radius, 8px) - 2px);

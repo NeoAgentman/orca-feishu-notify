@@ -634,6 +634,9 @@ describe('Feishu Notify worker', () => {
     const installed = await activeWorker.request('skill.install', { botId: 'b1' })
     assert.equal(installed.targets[0]?.status, 'current')
     await assert.rejects(activeWorker.request('skill.install', { botId: 'nope' }), /no longer listed/)
+    const diff = await activeWorker.request('skill.diff', { botId: 'b1' })
+    assert.deepEqual(diff, { botId: 'b1', files: [] })
+    await assert.rejects(activeWorker.request('skill.diff', { botId: 'nope' }), /no longer listed/)
   })
 
   test('copies the CLI into the fixed folder under the home folder on start', async () => {

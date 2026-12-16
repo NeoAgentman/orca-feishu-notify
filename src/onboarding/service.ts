@@ -7,6 +7,7 @@ import type {
   OnboardingStep,
   OrcaBotSummary,
   SetupCheckId,
+  SkillDiff,
   SkillSnapshot,
   WsStatusSnapshot
 } from '../shared/protocol'
@@ -27,6 +28,7 @@ import { STORAGE_KEYS } from '../store/store'
 import {
   SkillInstallError,
   displayPath,
+  getSkillDiff,
   getSkillStatus,
   installSkill,
   parseSkillInstalls,
@@ -192,6 +194,18 @@ export class OnboardingService {
     })
     this.ctx.log(`[skill] Installed the feishu-notify skill for bot ${bot.name}`)
     return this.skillStatus()
+  }
+
+  async skillDiff(botId: unknown): Promise<SkillDiff> {
+    const t = this.ctx.t()
+    if (typeof botId !== 'string' || !this.getBots().some((b) => b.id === botId)) throw new Error(t('skill.err.noBot'))
+    const { outboxDir } = await this.ctx.readSettings()
+    try {
+      return await getSkillDiff(this.skillPaths, botId, outboxDir)
+    } catch (err) {
+      if (err instanceof SkillInstallError) throw new Error(t(`skill.err.${err.code}`))
+      throw err
+    }
   }
 
   private async readSkillRecords(): Promise<SkillInstallRecords> {
