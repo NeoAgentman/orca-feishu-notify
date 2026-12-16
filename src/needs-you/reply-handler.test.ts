@@ -1,6 +1,6 @@
 import { assert, describe, test } from 'orca/testing'
 import { buildNeedsYouCard, buildNeedsYouDedupeKey } from './cards'
-import { CARD_ACTION_KIND, extractPendingAsks, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
+import { CARD_ACTION_KIND, extractPendingAsks, findNeedsYouEventId, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
 import { NeedsYouReplyHandler } from './reply-handler'
 import type { ReplyRecord } from '../shared/protocol'
 import type { TrackedNeedsYouCard } from '../store/store'
@@ -120,6 +120,20 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     const keyAssistant = buildNeedsYouDedupeKey('Assistant', SAMPLE_ITEM, SAMPLE_ASKS)
     const keyResearcher = buildNeedsYouDedupeKey('Researcher', SAMPLE_ITEM, SAMPLE_ASKS)
     assert.notEqual(keyAssistant, keyResearcher)
+  })
+
+  test('comment-only Needs you gets a new dedupe key each time the item enters Needs you', () => {
+    const status = (id: string, from: string, to: string) => ({ id, kind: 'status', data: { from, to } })
+    const events = [status('e1', 'in_progress', 'needs_you'), status('e2', 'needs_you', 'in_progress')]
+    const first = findNeedsYouEventId(events)
+    const second = findNeedsYouEventId([...events, status('e3', 'in_progress', 'needs_you')])
+    assert.equal(first, 'e1')
+    assert.equal(second, 'e3')
+    assert.notEqual(
+      buildNeedsYouDedupeKey('Assistant', SAMPLE_ITEM, [], first),
+      buildNeedsYouDedupeKey('Assistant', SAMPLE_ITEM, [], second)
+    )
+    assert.equal(findNeedsYouEventId('not events'), undefined)
   })
 
   test('button click validates owner open_id, bot allowlist, writes back once (idempotent), and updates card', async () => {

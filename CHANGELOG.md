@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - Needs you cards no longer show buttons from older questions. Only the latest question of the current Needs you round counts: a newer question replaces an older one, and a question is closed once the item leaves Needs you, even if it was never answered. A Needs you with only a comment now gets a card without buttons.
+- A Needs you with only a comment is sent again each time the item comes back to Needs you, instead of being skipped as a duplicate of the item's earlier card.
 
 ## [0.3.0] - 2026-12-15
 

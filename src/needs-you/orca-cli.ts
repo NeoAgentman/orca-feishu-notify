@@ -43,6 +43,8 @@ export interface OrcaPendingAsk {
 export interface OrcaItemDetail {
   item: OrcaBotItem
   pendingAsks: OrcaPendingAsk[]
+  /** Id of the latest status event that moved the item into Needs you (starts a round). */
+  needsYouEventId?: string
 }
 
 export type ExecOrcaFn = (args: readonly string[]) => Promise<string>
@@ -144,6 +146,19 @@ export function extractPendingAsks(events: unknown): OrcaPendingAsk[] {
   return answered ? [] : [latest]
 }
 
+/** Id of the latest status event that moved the item into Needs you, if any. */
+export function findNeedsYouEventId(events: unknown): string | undefined {
+  if (!Array.isArray(events)) return undefined
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]
+    if (!isRecord(ev) || ev.kind !== 'status' || !isRecord(ev.data)) continue
+    if (isNeedsYouStatus(String(ev.data.to ?? '')) && typeof ev.id === 'string' && ev.id.trim()) {
+      return ev.id.trim()
+    }
+  }
+  return undefined
+}
+
 export async function fetchOrcaBots(
   execOrca: ExecOrcaFn = defaultExecOrca
 ): Promise<OrcaBotSummary[]> {
@@ -218,9 +233,12 @@ export async function fetchItemDetail(
   }
   if (!isRecord(parsed.result) || !isRecord(parsed.result.item)) return null
   const item = parsed.result.item as unknown as OrcaBotItem
+  const events = parsed.result.events
+  const needsYouEventId = findNeedsYouEventId(events)
   return {
     item,
-    pendingAsks: extractPendingAsks(parsed.result.events)
+    pendingAsks: extractPendingAsks(events),
+    ...(needsYouEventId ? { needsYouEventId } : {})
   }
 }
 

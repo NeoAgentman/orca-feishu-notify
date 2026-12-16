@@ -85,7 +85,7 @@ export class NeedsYouPoller {
           }
           const item = detail?.item ?? listItem
           const pendingAsks = detail?.pendingAsks ?? []
-          const dedupeKey = buildNeedsYouDedupeKey(botName, item, pendingAsks)
+          const dedupeKey = buildNeedsYouDedupeKey(botName, item, pendingAsks, detail?.needsYouEventId)
 
           const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
           if (isDeduped(dedupeMap, dedupeKey, ctx.nowFn())) continue

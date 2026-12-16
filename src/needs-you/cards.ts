@@ -3,16 +3,24 @@
 import { createHash } from 'node:crypto'
 import { defaultTranslate, type Translate } from '../i18n'
 import { CARD_ACTION_KIND, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
+/**
+ * One card per open question; without a question, one card per move into Needs you
+ * (`needsYouEventId`), so a later comment-only Needs you on the same item is sent too.
+ */
 export function buildNeedsYouDedupeKey(
   botName: string,
   item: OrcaBotItem,
-  pendingAsks: readonly OrcaPendingAsk[]
+  pendingAsks: readonly OrcaPendingAsk[],
+  needsYouEventId?: string
 ): string {
   const botKey = botName.trim().toLowerCase() || 'unknown'
   const itemPart = item.uid || String(item.number ?? '0')
   if (pendingAsks.length > 0) {
     const ids = pendingAsks.map((a) => a.askEventId).join(',')
     return `needs-you:${botKey}:${itemPart}:${ids}`
+  }
+  if (needsYouEventId) {
+    return `needs-you:${botKey}:${itemPart}:round-${needsYouEventId}`
   }
   const qStr = typeof item.question === 'string' ? item.question : JSON.stringify(item.question ?? item.title)
   const hash = createHash('sha256').update(qStr).digest('hex').slice(0, 12)
