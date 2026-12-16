@@ -56,6 +56,7 @@ node ~/.feishu-notify/bin/notify.ts \
   --body '<key points, **Markdown** supported>' \
   [--from '<task or agent name>'] \
   [--to '<route>'] \
+  [--format card|post] \
   [--dedupe-key '<task>-<date>-<kind>'] \
   [--url '<https://link shown as a button>'] \
   [--outbox '<outbox dir>']
@@ -64,11 +65,13 @@ node ~/.feishu-notify/bin/notify.ts \
 - Use the outbox from `rules.md`. The outbox defaults to `~/.feishu-notify/outbox` (or `$FEISHU_NOTIFY_OUTBOX`).
 - Requires Node.js 22.18+ or 24+. Always call it through `node` (needed on Windows).
 - Reminders with the same `--dedupe-key` are sent at most once per 24 hours, so reruns do not spam the user.
+- `--format card` (default) sends a coloured card: use it for short alerts. `--format post` sends a rich text message that reads like a normal chat message: use it for long content, daily reports, or when `rules.md` says so. Both work with `--to` and with every level. Over 30 KB the CLI refuses the reminder and prints its size: shorten it or split it, never cut it silently.
+  `--format card`（默认）是带颜色的卡片，适合短提醒；`--format post` 是富文本消息，像正常聊天消息，适合长篇内容、日报或 `rules.md` 要求时。两种都支持 `--to` 和各级别。超过 30 KB 时 CLI 报错并给出大小：缩短或拆成几条，不要悄悄截断。
 - Prefer single quotes around values in POSIX shells. Quote the `notify.ts` path if it contains spaces.
 - No need to confirm delivery; results appear in the plugin panel's **Records** tab.
 
-No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` (plus `"to"` for a route) to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
-没有 Node 也可以：按同样字段写 JSON（发到群时加 `"to"`），先写成 `.` 开头的临时文件，再在同一目录改名为唯一的 `*.json`。
+No Node? Any program can write the JSON file itself: write `{"level","title","body",...}` (plus `"to"` for a route, `"format": "post"` for rich text) to a temp file whose name starts with `.` in the outbox, then rename it to a unique `*.json` name in the same folder.
+没有 Node 也可以：按同样字段写 JSON（发到群时加 `"to"`，富文本加 `"format": "post"`），先写成 `.` 开头的临时文件，再在同一目录改名为唯一的 `*.json`。
 
 ## Step 3: groups (routes) / 发到群（路由）
 

@@ -1,4 +1,4 @@
-<!-- feishu-notify-rules: 2 -->
+<!-- feishu-notify-rules: 3 -->
 # Feishu reminder rules / 飞书提醒规则
 
 <!-- Written by the agent from the user's answers on first use. Edit freely. Keep the
@@ -35,6 +35,13 @@ These are defaults only. Change them to fit your own work.
 My own cases / 我自己的情况:
 
 - (none yet / 暂无)
+
+## Format / 格式
+
+`--format card` (default) for short alerts; `--format post` (rich text, reads like a normal chat message) for:
+默认用卡片（`--format card`）发短提醒；以下情况用富文本（`--format post`，像正常聊天消息）：
+
+- Long content and daily or weekly reports / 长篇内容、日报周报
 
 ## Routes to groups / 发到群（路由）
 

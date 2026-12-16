@@ -1,5 +1,5 @@
 // Reads the version marker that the rules template carries on its first line
-// (`<!-- feishu-notify-rules: 2 -->`) and compares the person's ~/.feishu-notify/rules.md with
+// (`<!-- feishu-notify-rules: 3 -->`) and compares the person's ~/.feishu-notify/rules.md with
 // the bundled template, so the panel can say when rules.md predates the template. The plugin
 // only reads rules.md; the agent skill asks the person before adding anything to it.
 import { readFile } from 'node:fs/promises'
