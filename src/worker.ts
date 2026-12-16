@@ -1,6 +1,7 @@
 // Feishu Notify trusted-worker entry. Builds the shared worker context, wires the services
 // (deliveries, outbox, Needs you push and replies, QR app registration, Feishu long connection)
-// and registers the panel request handlers. Runs on Node inside Orca.
+// and registers the panel request handlers. Runs on Node inside Orca; agent status events start
+// it in the background, so the panel need not be opened.
 import type { OrcaWorkerApi } from 'orca/worker'
 import type {
   ChatListState,
@@ -382,6 +383,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Off in tests unless asked for, so tests never write into the real home folder.
   if (!disableTimers || overrides.syncHomeFiles === true) void onboarding.syncOnStart()
 
+  // Orca starts a plugin worker only for a command, a subscribed event or a panel request, and
+  // stops it again when idle. This subscription exists only so that agent activity starts the
+  // worker (outbox, Feishu long connection, Needs you polling) without the panel being opened.
+  // The event itself is ignored: it is not read, logged or stored.
+  const wakeSub = orca.events.on('agent.status.changed', () => {})
+
   // Fires for edits on Orca's Settings page as well as our own writes; applySettings only acts on
   // values that differ from what was last applied, so the sidebar's save is not repeated.
   const settingsSub = orca.settings.onDidChange(() => {
@@ -413,6 +420,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     wsClient.stop('disconnected')
     qrManager.dispose()
     settingsSub.dispose()
+    wakeSub.dispose()
     // Let a send in progress finish and be archived or recorded; nothing new starts now.
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<void>((resolve) => {

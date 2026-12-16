@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Starts in the background.** The plugin subscribes to Orca's agent status events (new permission `agent:read`), so any agent activity starts its worker: reminders in the outbox are sent, Feishu replies and Needs you cards work, without opening the panel first. The events are only used to wake the worker; their content is not read, logged or stored. Orca asks you to approve the plugin again after this update because of the new permission.
+
 ### Fixed
 
 - When Orca stops the plugin's worker (for example after it has been idle), the reminder or Needs you card being sent is finished and recorded first, and no new one is started, so it is not sent again on the next start. A Feishu long connection that was still being set up is no longer opened after the worker stopped.

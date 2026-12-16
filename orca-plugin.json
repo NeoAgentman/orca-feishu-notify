@@ -18,6 +18,11 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
     "panels": [
       {
         "id": "feishu-notify",
@@ -116,6 +121,9 @@
     },
     {
       "kind": "notifications:show"
+    },
+    {
+      "kind": "agent:read"
     }
   ]
 }

@@ -1036,3 +1036,49 @@ describe('Feishu Notify worker restarts', () => {
     assert.equal(endpointCalls, 1)
   })
 })
+
+describe('Feishu Notify worker wake-up event', () => {
+  test('agent status events start the worker and are neither logged nor stored', async () => {
+    const outboxDir = await mkdtemp(join(tmpdir(), 'feishu-worker-wake-'))
+    tempDirs.push(outboxDir)
+    let sendCount = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) return jsonResp({ code: 0, tenant_access_token: 'tok_e', expire: 7200 })
+      if (url.endsWith('/open-apis/im/v1/messages?receive_id_type=open_id')) {
+        sendCount++
+        return jsonResp({ code: 0, data: { message_id: `om_e${sendCount}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+    await writeFile(join(outboxDir, 'a.json'), JSON.stringify({ level: 'normal', title: 'A', body: 'x' }), 'utf8')
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, scanOnStart: true })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_wake_app',
+        [SECRET_KEYS.appSecret]: 'sec_wake_secret'
+      },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } },
+      settings: { outboxDir }
+    })
+    // Uses the manifest's contributes.events, as Orca does.
+    activeWorker = await mountWorker(workerModule, { host })
+    const deadline = Date.now() + 3000
+    while (sendCount < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20))
+    assert.equal(sendCount, 1)
+
+    const logsBefore = [...activeWorker.logs]
+    const storageBefore = JSON.stringify(activeWorker.host.data().storage)
+    await activeWorker.emit('agent.status.changed', {
+      workspaceId: null,
+      paneKey: 'pane_demo',
+      title: 'Demo agent title',
+      state: 'waiting',
+      receivedAt: 1_700_000_000_000
+    })
+    assert.deepEqual([...activeWorker.logs], logsBefore)
+    assert.equal(JSON.stringify(activeWorker.host.data().storage), storageBefore)
+    assert.ok(!JSON.stringify(activeWorker.posts).includes('Demo agent title'))
+    assert.deepEqual(activeWorker.refusals, [])
+  })
+})
