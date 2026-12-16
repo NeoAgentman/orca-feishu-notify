@@ -30,6 +30,23 @@ export type StoredConfig = {
   recipientOpenId: string
 }
 
+export type CardClosedReason =
+  | 'replied'
+  | 'handled_in_orca'
+  | 'superseded'
+  | 'not_found'
+  | 'expired'
+  | 'update_failed'
+
+const VALID_CLOSED_REASONS = new Set<string>([
+  'replied',
+  'handled_in_orca',
+  'superseded',
+  'not_found',
+  'expired',
+  'update_failed'
+])
+
 export type TrackedNeedsYouCard = {
   messageId: string
   itemNumber: number
@@ -37,6 +54,14 @@ export type TrackedNeedsYouCard = {
   title: string
   askEventIds: string[]
   createdAt: number
+  /** Status event id that started this Needs you round (absent on legacy records). */
+  needsYouEventId?: string
+  /** Timestamp when this card was finalized and no longer needs polling. */
+  closedAt?: number
+  /** Why this card was finalized (absent while still open or on legacy records). */
+  closedReason?: CardClosedReason
+  /** Consecutive Feishu updateCard failures while trying to finalize this card. */
+  updateFailures?: number
 }
 
 export type DedupeMap = Record<string, number>
@@ -102,22 +127,96 @@ export function appendReplyHistory(
 
 export function parseCardMap(raw: unknown): TrackedNeedsYouCard[] {
   if (!Array.isArray(raw)) return []
-  return raw
-    .filter((item): item is TrackedNeedsYouCard => {
-      if (!item || typeof item !== 'object') return false
-      const c = item as Record<string, unknown>
-      return (
-        typeof c.messageId === 'string' &&
-        c.messageId.length > 0 &&
-        typeof c.itemNumber === 'number' &&
-        Number.isInteger(c.itemNumber) &&
-        c.itemNumber > 0 &&
-        typeof c.botName === 'string' &&
-        typeof c.title === 'string' &&
-        Array.isArray(c.askEventIds)
-      )
-    })
-    .slice(-MAX_CARD_MAP)
+  const out: TrackedNeedsYouCard[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const c = item as Record<string, unknown>
+    if (
+      typeof c.messageId !== 'string' ||
+      c.messageId.length === 0 ||
+      typeof c.itemNumber !== 'number' ||
+      !Number.isInteger(c.itemNumber) ||
+      c.itemNumber <= 0 ||
+      typeof c.botName !== 'string' ||
+      typeof c.title !== 'string' ||
+      !Array.isArray(c.askEventIds)
+    ) {
+      continue
+    }
+    const entry: TrackedNeedsYouCard = {
+      messageId: c.messageId,
+      itemNumber: c.itemNumber,
+      botName: c.botName,
+      title: c.title,
+      askEventIds: c.askEventIds.filter((id): id is string => typeof id === 'string'),
+      createdAt: typeof c.createdAt === 'number' && Number.isFinite(c.createdAt) ? c.createdAt : 0
+    }
+    if (typeof c.needsYouEventId === 'string' && c.needsYouEventId.trim()) {
+      entry.needsYouEventId = c.needsYouEventId.trim()
+    }
+    if (typeof c.closedAt === 'number' && Number.isFinite(c.closedAt)) {
+      entry.closedAt = c.closedAt
+    }
+    if (typeof c.closedReason === 'string' && VALID_CLOSED_REASONS.has(c.closedReason)) {
+      entry.closedReason = c.closedReason as CardClosedReason
+    }
+    if (typeof c.updateFailures === 'number' && Number.isInteger(c.updateFailures) && c.updateFailures > 0) {
+      entry.updateFailures = c.updateFailures
+    }
+    out.push(entry)
+  }
+  return out.slice(-MAX_CARD_MAP)
+}
+
+export function isCardClosed(card: TrackedNeedsYouCard): boolean {
+  return card.closedAt !== undefined || card.closedReason !== undefined
+}
+
+export function markCardClosed(
+  list: readonly TrackedNeedsYouCard[],
+  messageId: string,
+  reason: CardClosedReason,
+  now: number
+): TrackedNeedsYouCard[] {
+  return list.map((card) => {
+    if (card.messageId !== messageId) return card
+    const next: TrackedNeedsYouCard = {
+      ...card,
+      closedAt: now,
+      closedReason: reason
+    }
+    delete next.updateFailures
+    return next
+  })
+}
+
+export function recordCardUpdateFailure(
+  list: readonly TrackedNeedsYouCard[],
+  messageId: string,
+  maxFailures: number,
+  now: number
+): { list: TrackedNeedsYouCard[]; failures: number; gaveUp: boolean } {
+  let failures = 0
+  let gaveUp = false
+  const next = list.map((card) => {
+    if (card.messageId !== messageId) return card
+    failures = (card.updateFailures ?? 0) + 1
+    if (failures >= maxFailures) {
+      gaveUp = true
+      const closed: TrackedNeedsYouCard = {
+        ...card,
+        closedAt: now,
+        closedReason: 'update_failed'
+      }
+      delete closed.updateFailures
+      return closed
+    }
+    return {
+      ...card,
+      updateFailures: failures
+    }
+  })
+  return { list: next, failures, gaveUp }
 }
 
 export function upsertTrackedCard(
