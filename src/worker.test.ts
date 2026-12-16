@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -659,6 +660,47 @@ describe('Feishu Notify worker', () => {
     }
     assert.equal(await readFile(target, 'utf8'), '// cli\n')
     assert.ok(activeWorker.logs.some((line) => line.includes('[cli] Copied notify.ts, package.json to ~/.feishu-notify/bin')))
+  })
+
+  test('on start, updates an installed skill nobody edited and records its new fingerprint', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'fn-worker-skillsync-'))
+    tempDirs.push(home)
+    const pluginDir = join(home, 'plugin')
+    await mkdir(join(pluginDir, 'skills', 'feishu-notify'), { recursive: true })
+    await mkdir(join(pluginDir, 'bin'), { recursive: true })
+    await writeFile(join(pluginDir, 'bin', 'notify.ts'), '// cli\n')
+    await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'SKILL.md'), 'v2\n')
+    await writeFile(join(pluginDir, 'skills', 'feishu-notify', 'rules.template.md'), 'rules v2\n')
+    const target = join(home, 'bots', 'a', 'skills', 'feishu-notify')
+    await mkdir(target, { recursive: true })
+    await writeFile(join(home, 'bots', 'a', 'bot.json'), JSON.stringify({ id: 'b1', name: 'Assistant' }))
+    await writeFile(join(target, 'SKILL.md'), 'v1\n')
+    await writeFile(join(target, 'rules.template.md'), 'rules v1, edited\n')
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+    const host = mockHost({
+      storage: {
+        'feishu.skillInstalls': {
+          b1: { botName: 'Assistant', files: { 'SKILL.md': sha('v1\n'), 'rules.template.md': sha('rules v1\n') }, updatedAt: 1 }
+        }
+      }
+    })
+    setWorkerTestOverrides({
+      disableTimers: true,
+      systemLocale: 'en-US',
+      syncHomeFiles: true,
+      skillPaths: { homeDir: home, botsRoot: join(home, 'bots'), pluginDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    for (let i = 0; i < 50 && !activeWorker.logs.some((l) => l.includes('[skill] Kept')); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.equal(await readFile(join(target, 'SKILL.md'), 'utf8'), 'v2\n')
+    assert.equal(await readFile(join(target, 'rules.template.md'), 'utf8'), 'rules v1, edited\n')
+    assert.ok(activeWorker.logs.some((l) => l.includes('[skill] Updated SKILL.md of the feishu-notify skill for bot Assistant')))
+    assert.ok(activeWorker.logs.some((l) => l.includes('[skill] Kept the edited rules.template.md')))
+    const stored = activeWorker.host.data().storage['feishu.skillInstalls'] as Record<string, { files: Record<string, string> }>
+    assert.equal(stored.b1?.files['SKILL.md'], sha('v2\n'))
+    assert.equal(stored.b1?.files['rules.template.md'], sha('rules v1\n'))
   })
 
   test('lists group chats for routes and saves routes with the chosen group', async () => {

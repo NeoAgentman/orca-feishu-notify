@@ -172,7 +172,11 @@ export type OnboardingSnapshot = {
   checks: SetupCheck[]
 }
 
-export type SkillTargetStatus = 'missing' | 'current' | 'different' | 'noHome'
+/**
+ * - `outdated`: an older version the plugin wrote, not edited since (updated on the next start).
+ * - `modified`: the installed copy was edited, so the plugin does not replace it on its own.
+ */
+export type SkillTargetStatus = 'missing' | 'current' | 'outdated' | 'modified' | 'noHome'
 
 export type SkillTarget = {
   botId: string

@@ -385,13 +385,16 @@ export const zh: Record<MessageKey, string> = {
 
   'guide.skill.title': '教会你的 Orca Bot（agent 技能）',
   'guide.skill.desc': 'feishu-notify 技能告诉 Bot 的 agent 什么时候该给你发提醒、怎么发（用 bin/notify.ts 写入发件箱）。',
+  'guide.skill.autoUpdate': '插件更新后，下次启动时会把你没改过的技能文件换成新版；改过的文件保留不动，由你在下面决定要不要覆盖。',
   'guide.skill.rules':
     'agent 第一次要发提醒时，会先问你哪些情况用哪一级、是否允许电话加急，并把回答保存到 ~/.feishu-notify/rules.md。之后可以直接改这个文件，或让 agent 帮你改。',
   'guide.skill.optional': '可选。如果只用 Needs you 和自己的脚本，可以跳过这一步。',
   'guide.skill.install': '安装',
-  'guide.skill.update': '替换为当前版本',
+  'guide.skill.update': '更新',
+  'guide.skill.overwrite': '覆盖我的副本',
   'guide.skill.installed': '已安装',
-  'guide.skill.different': '已安装另一份副本',
+  'guide.skill.outdated': '已安装旧版本',
+  'guide.skill.modified': '技能有新版，你的副本改过',
   'guide.skill.missing': '未安装',
   'guide.skill.noHome': '未找到 Bot 目录',
   'guide.skill.installedOk': '已为 {bot} 安装技能。',
@@ -409,7 +412,7 @@ export const zh: Record<MessageKey, string> = {
   'skill.err.noBot': 'Orca 已不再列出这个 Bot。请刷新后重试。',
   'skill.err.noSource': '插件旁边找不到技能文件。',
   'skill.err.noHome': '找不到这个 Bot 的目录。请按下方步骤手动安装。',
-  'skill.err.exists': '已安装了另一份技能副本。选择「替换为当前版本」即可覆盖。',
+  'skill.err.exists': '已安装的技能副本被改过。选择「覆盖我的副本」即可换成当前版本。',
 
   'guide.done.title': '全部设置完成',
   'guide.done.desc': '以下是已配置的内容，之后都可以在「设置」中修改。',

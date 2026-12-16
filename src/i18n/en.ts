@@ -284,13 +284,17 @@ export const en = {
   'guide.skill.title': 'Teach your Orca bots (agent skill)',
   'guide.skill.desc':
     'The feishu-notify skill tells your bots\' agents when to send you a reminder and how (it writes to the outbox with bin/notify.ts).',
+  'guide.skill.autoUpdate':
+    'When the plugin updates, it replaces the skill files you have not edited with the new version the next time it starts. Files you edited are kept; you choose below whether to overwrite them.',
   'guide.skill.rules':
     'The first time an agent wants to send a reminder, it asks you which situations deserve which level and whether phone urgent is allowed, then saves your answers in ~/.feishu-notify/rules.md. Edit that file (or ask the agent) any time.',
   'guide.skill.optional': 'Optional. Skip this step if you only use Needs you and your own scripts.',
   'guide.skill.install': 'Install',
-  'guide.skill.update': 'Replace with this version',
+  'guide.skill.update': 'Update',
+  'guide.skill.overwrite': 'Overwrite my copy',
   'guide.skill.installed': 'Installed',
-  'guide.skill.different': 'A different copy is installed',
+  'guide.skill.outdated': 'Older version installed',
+  'guide.skill.modified': 'New version available; your copy was edited',
   'guide.skill.missing': 'Not installed',
   'guide.skill.noHome': 'Bot folder not found',
   'guide.skill.installedOk': 'Skill installed for {bot}.',
@@ -310,7 +314,7 @@ export const en = {
   'skill.err.noBot': 'That bot is no longer listed by Orca. Refresh and try again.',
   'skill.err.noSource': 'The skill files were not found next to the plugin.',
   'skill.err.noHome': 'The bot\'s folder was not found. Use the manual steps below.',
-  'skill.err.exists': 'A different copy of the skill is already installed. Choose "Replace with this version" to overwrite it.',
+  'skill.err.exists': 'The installed copy of the skill was edited. Choose "Overwrite my copy" to replace it with this version.',
 
   // Step 7: done
   'guide.done.title': 'You\'re all set',

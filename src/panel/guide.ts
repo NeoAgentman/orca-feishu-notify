@@ -328,7 +328,8 @@ function installFor(target: SkillTarget, overwrite: boolean): void {
 
 const SKILL_BADGE: Record<SkillTarget['status'], [string, Parameters<typeof tx>[0]]> = {
   current: ['badge badge-success', 'guide.skill.installed'],
-  different: ['badge badge-warning', 'guide.skill.different'],
+  outdated: ['badge badge-warning', 'guide.skill.outdated'],
+  modified: ['badge badge-warning', 'guide.skill.modified'],
   missing: ['badge badge-neutral', 'guide.skill.missing'],
   noHome: ['badge badge-danger', 'guide.skill.noHome']
 }
@@ -338,9 +339,11 @@ function renderSkillTarget(t: SkillTarget, sourceFound: boolean): HTMLElement {
   const action =
     t.status === 'missing'
       ? button(tx('guide.skill.install'), 'primary', () => installFor(t, false), !sourceFound)
-      : t.status === 'different'
-        ? button(tx('guide.skill.update'), '', () => installFor(t, true), !sourceFound)
-        : null
+      : t.status === 'outdated'
+        ? button(tx('guide.skill.update'), 'primary', () => installFor(t, false), !sourceFound)
+        : t.status === 'modified'
+          ? button(tx('guide.skill.overwrite'), '', () => installFor(t, true), !sourceFound)
+          : null
   return el(
     'li',
     { class: 'skill-row' },
@@ -360,6 +363,7 @@ function renderSkill(): HTMLElement {
   const installed = info?.targets.some((t) => t.status === 'current') ?? false
   const body: (Node | null)[] = [
     el('div', { class: 'muted' }, tx('guide.skill.desc')),
+    el('div', { class: 'muted' }, tx('guide.skill.autoUpdate')),
     el('div', { class: 'banner' }, tx('guide.skill.rules')),
     el('div', { class: 'muted' }, tx('guide.skill.optional'))
   ]

@@ -23,11 +23,23 @@ import {
   type ProbeResults
 } from './state'
 import { SetupVerifier, buildVerifyCard } from './verifier'
-import { SkillInstallError, displayPath, getSkillStatus, installSkill, type SkillPaths } from './skill-install'
+import { STORAGE_KEYS } from '../store/store'
+import {
+  SkillInstallError,
+  displayPath,
+  getSkillStatus,
+  installSkill,
+  parseSkillInstalls,
+  syncInstalledSkills,
+  type SkillInstallRecords,
+  type SkillPaths
+} from './skill-install'
 import { cliDir, syncCli } from './cli-sync'
 
 export class OnboardingService {
   private probes: ProbeResults = {}
+  // Skill installs and the start-up sync run one at a time so their fingerprint writes never race.
+  private skillChain: Promise<unknown> = Promise.resolve()
   readonly verifier: SetupVerifier
 
   constructor(
@@ -160,28 +172,60 @@ export class OnboardingService {
   }
 
   async skillStatus(): Promise<SkillSnapshot> {
-    const { outboxDir } = await this.ctx.readSettings()
-    return getSkillStatus(this.skillPaths, this.getBots(), outboxDir)
+    const [{ outboxDir }, records] = await Promise.all([this.ctx.readSettings(), this.readSkillRecords()])
+    return getSkillStatus(this.skillPaths, this.getBots(), outboxDir, records)
   }
 
   async installSkill(botId: unknown, overwrite: boolean): Promise<SkillSnapshot> {
     const bot = this.getBots().find((b) => b.id === botId)
     const t = this.ctx.t()
     if (!bot) throw new Error(t('skill.err.noBot'))
-    const { outboxDir } = await this.ctx.readSettings()
-    try {
-      await installSkill(this.skillPaths, bot, outboxDir, overwrite)
-    } catch (err) {
-      if (err instanceof SkillInstallError) throw new Error(t(`skill.err.${err.code}`))
-      throw err
-    }
+    await this.withSkillLock(async () => {
+      const [{ outboxDir }, records] = await Promise.all([this.ctx.readSettings(), this.readSkillRecords()])
+      try {
+        const record = await installSkill(this.skillPaths, bot, outboxDir, overwrite, records, this.ctx.nowFn())
+        await this.ctx.orca.storage.set(STORAGE_KEYS.skillInstalls, { ...records, [bot.id]: record })
+      } catch (err) {
+        if (err instanceof SkillInstallError) throw new Error(t(`skill.err.${err.code}`))
+        throw err
+      }
+    })
     this.ctx.log(`[skill] Installed the feishu-notify skill for bot ${bot.name}`)
     return this.skillStatus()
   }
 
+  private async readSkillRecords(): Promise<SkillInstallRecords> {
+    return parseSkillInstalls(await this.ctx.orca.storage.get(STORAGE_KEYS.skillInstalls))
+  }
+
+  private withSkillLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.skillChain.then(fn, fn)
+    this.skillChain = run.catch(() => undefined)
+    return run
+  }
+
+  /** Replaces installed skill files nobody edited with the new version; leaves edited ones alone. */
+  private async syncSkills(): Promise<void> {
+    await this.withSkillLock(async () => {
+      const [{ outboxDir }, records] = await Promise.all([this.ctx.readSettings(), this.readSkillRecords()])
+      const result = await syncInstalledSkills(this.skillPaths, outboxDir, records, this.ctx.nowFn())
+      if (result.records !== records) await this.ctx.orca.storage.set(STORAGE_KEYS.skillInstalls, result.records)
+      for (const change of result.changes) {
+        if (change.updated.length > 0) {
+          this.ctx.log(`[skill] Updated ${change.updated.join(', ')} of the feishu-notify skill for bot ${change.botName}`)
+        }
+        if (change.edited.length > 0) {
+          this.ctx.log(
+            `[skill] Kept the edited ${change.edited.join(', ')} of the feishu-notify skill for bot ${change.botName}; the setup guide's Skill step can replace it`
+          )
+        }
+      }
+    })
+  }
+
   /**
    * Runs once per worker start: copies the CLI into the fixed folder (~/.feishu-notify/bin) that
-   * the installed skill points at.
+   * the installed skill points at, then brings installed skills up to date.
    */
   async syncOnStart(): Promise<void> {
     const { pluginDir, homeDir } = this.skillPaths
@@ -192,6 +236,11 @@ export class OnboardingService {
       if (written.length > 0) this.ctx.log(`[cli] Copied ${written.join(', ')} to ${dir}`)
     } catch (err) {
       this.ctx.log(`[cli] Cannot copy notify.ts to ${dir}: ${errorMessage(err)}`)
+    }
+    try {
+      await this.syncSkills()
+    } catch (err) {
+      this.ctx.log(`[skill] Cannot update installed skills: ${errorMessage(err)}`)
     }
   }
 

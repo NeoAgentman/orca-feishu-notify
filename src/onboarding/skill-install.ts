@@ -2,20 +2,28 @@
 // agents learn how to send reminders. Orca does not expose a bot's home folder through its CLI,
 // so it is located by matching the bot id in `<orca home>/bots/*/bot.json`; when that fails the
 // panel shows manual copy instructions instead. Only SKILL.md and rules.template.md are written;
-// the person's own rules (~/.feishu-notify/rules.md) are never touched. The skill runs the CLI
-// copy in the fixed folder ~/.feishu-notify/bin (see cli-sync.ts), never the plugin's own
-// folder, whose name changes with every plugin update.
+// other files in the skill folder and the person's own rules (~/.feishu-notify/rules.md) are
+// never touched. The skill runs the CLI copy in the fixed folder ~/.feishu-notify/bin (see
+// cli-sync.ts), never the plugin's own folder, whose name changes with every plugin update.
+//
+// Each install records a fingerprint (SHA-256) of every file it wrote, per bot. On every start
+// the worker replaces a file whose content still matches its fingerprint with the new version;
+// a file the person edited keeps their content and the guide offers to overwrite it.
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { OrcaBotSummary, SkillSnapshot, SkillTarget } from '../shared/protocol'
+import type { OrcaBotSummary, SkillSnapshot, SkillTarget, SkillTargetStatus } from '../shared/protocol'
+import { writeFileAtomic } from './atomic-write'
 import { cliPath } from './cli-sync'
 import { readRulesComparison } from './rules-version'
 
 export const SKILL_NAME = 'feishu-notify'
 export const SKILL_FILES = ['SKILL.md', 'rules.template.md'] as const
+export type SkillFile = (typeof SKILL_FILES)[number]
+export type SkillFiles = Record<SkillFile, string>
 /** How the bundled skill files spell the CLI path; replaced with the absolute path on install. */
 export const CLI_PATH_IN_TEMPLATE = '~/.feishu-notify/bin/notify.ts'
 /** The default outbox in the rules template; replaced with the configured outbox folder. */
@@ -60,25 +68,44 @@ export function displayPath(path: string, homeDir: string): string {
   return path
 }
 
-/** Finds the home folder of the bot with this id by reading `<botsRoot>/*\/bot.json`. */
-export async function findBotHome(botsRoot: string, botId: string): Promise<string | null> {
+export type BotHome = {
+  id: string
+  /** The bot's name from bot.json, else its folder name (used in log lines). */
+  name: string
+  dir: string
+}
+
+/** Lists the bot folders under `botsRoot` that have a readable `bot.json` with an id. */
+export async function listBotHomes(botsRoot: string): Promise<BotHome[]> {
   let entries: string[]
   try {
     entries = await readdir(botsRoot)
   } catch {
-    return null
+    return []
   }
-  for (const name of entries) {
+  const homes: BotHome[] = []
+  for (const name of entries.sort()) {
     if (name.startsWith('.')) continue
     const dir = join(botsRoot, name)
     try {
-      const raw = JSON.parse(await readFile(join(dir, 'bot.json'), 'utf8')) as { id?: unknown }
-      if (raw && raw.id === botId) return dir
+      const raw = JSON.parse(await readFile(join(dir, 'bot.json'), 'utf8')) as { id?: unknown; name?: unknown }
+      if (raw && typeof raw.id === 'string' && raw.id) {
+        homes.push({ id: raw.id, name: typeof raw.name === 'string' && raw.name ? raw.name : name, dir })
+      }
     } catch {
       // Not a bot folder (or unreadable): skip it.
     }
   }
-  return null
+  return homes
+}
+
+/** Finds the home folder of the bot with this id by reading `<botsRoot>/*\/bot.json`. */
+export async function findBotHome(botsRoot: string, botId: string): Promise<string | null> {
+  return (await listBotHomes(botsRoot)).find((h) => h.id === botId)?.dir ?? null
+}
+
+export function skillDir(botHome: string): string {
+  return join(botHome, 'skills', SKILL_NAME)
 }
 
 /**
@@ -89,9 +116,9 @@ export async function findBotHome(botsRoot: string, botId: string): Promise<stri
 export async function readSkillSource(
   paths: SkillPaths,
   outboxDir: string
-): Promise<Record<string, string> | null> {
+): Promise<SkillFiles | null> {
   if (!paths.pluginDir) return null
-  const out: Record<string, string> = {}
+  const out = {} as SkillFiles
   for (const file of SKILL_FILES) {
     try {
       let text = await readFile(join(paths.pluginDir, 'skills', SKILL_NAME, file), 'utf8')
@@ -105,44 +132,120 @@ export async function readSkillSource(
   return out
 }
 
-async function targetStatus(targetDir: string, files: Record<string, string>): Promise<'missing' | 'current' | 'different'> {
-  let found = 0
-  let same = 0
-  for (const file of SKILL_FILES) {
-    try {
-      const existing = await readFile(join(targetDir, file), 'utf8')
-      found++
-      if (existing === files[file]) same++
-    } catch {
-      // Missing file.
+
+/** What an install wrote for one bot; stored per bot id under `feishu.skillInstalls`. */
+export type SkillInstallRecord = {
+  botName: string
+  /**
+   * SHA-256 of each file as the plugin last wrote it. null when the plugin never wrote the
+   * content that is there now (a copy that was edited before fingerprints existed).
+   */
+  files: Record<SkillFile, string | null>
+  updatedAt: number
+}
+export type SkillInstallRecords = Record<string, SkillInstallRecord>
+
+export function parseSkillInstalls(raw: unknown): SkillInstallRecords {
+  const out: SkillInstallRecords = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [botId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue
+    const v = value as Record<string, unknown>
+    const rawFiles = v.files && typeof v.files === 'object' ? (v.files as Record<string, unknown>) : {}
+    const files = {} as Record<SkillFile, string | null>
+    for (const file of SKILL_FILES) {
+      const fp = rawFiles[file]
+      files[file] = typeof fp === 'string' ? fp : null
+    }
+    out[botId] = {
+      botName: typeof v.botName === 'string' ? v.botName : '',
+      files,
+      updatedAt: typeof v.updatedAt === 'number' ? v.updatedAt : 0
     }
   }
-  if (found === 0) return 'missing'
-  return same === SKILL_FILES.length ? 'current' : 'different'
+  return out
+}
+
+/** SHA-256 of a file's text; line endings are normalised so an editor's CRLF is not an edit. */
+export function fingerprint(text: string): string {
+  return createHash('sha256').update(text.replace(/\r\n/g, '\n'), 'utf8').digest('hex')
+}
+
+/**
+ * - `current`: already the latest content.
+ * - `unmodified`: an older version the plugin wrote and nobody edited since; safe to replace.
+ * - `modified`: content the plugin did not write (edited by hand); never replaced automatically.
+ * - `missing`: the file is not there; it is not recreated automatically.
+ */
+export type SkillFileState = 'missing' | 'current' | 'unmodified' | 'modified'
+
+export function classifySkillFile(
+  installed: string | null,
+  latest: string,
+  recorded: string | null | undefined
+): SkillFileState {
+  if (installed === null) return 'missing'
+  if (installed === latest) return 'current'
+  if (recorded && fingerprint(installed) === recorded) return 'unmodified'
+  return 'modified'
+}
+
+async function readInstalled(dir: string): Promise<Record<SkillFile, string | null>> {
+  const out = {} as Record<SkillFile, string | null>
+  for (const file of SKILL_FILES) {
+    try {
+      out[file] = await readFile(join(dir, file), 'utf8')
+    } catch {
+      out[file] = null
+    }
+  }
+  return out
+}
+
+type FileStates = Record<SkillFile, SkillFileState>
+
+function classifyAll(
+  installed: Record<SkillFile, string | null>,
+  latest: SkillFiles,
+  record: SkillInstallRecord | undefined
+): FileStates {
+  const states = {} as FileStates
+  for (const file of SKILL_FILES) states[file] = classifySkillFile(installed[file], latest[file], record?.files[file])
+  return states
+}
+
+function overallStatus(states: FileStates): Exclude<SkillTargetStatus, 'noHome'> {
+  const list = SKILL_FILES.map((f) => states[f])
+  if (list.every((s) => s === 'missing')) return 'missing'
+  if (list.some((s) => s === 'modified')) return 'modified'
+  if (list.every((s) => s === 'current')) return 'current'
+  return 'outdated'
 }
 
 export async function getSkillStatus(
   paths: SkillPaths,
   bots: readonly OrcaBotSummary[],
-  outboxDir: string
+  outboxDir: string,
+  records: SkillInstallRecords = {}
 ): Promise<SkillSnapshot> {
   const files = await readSkillSource(paths, outboxDir)
   const rules = paths.pluginDir
     ? await readRulesComparison(paths.homeDir, join(paths.pluginDir, 'skills', SKILL_NAME, 'rules.template.md'))
     : null
+  const homes = await listBotHomes(paths.botsRoot)
   const targets: SkillTarget[] = []
   for (const bot of bots) {
-    const home = await findBotHome(paths.botsRoot, bot.id)
+    const home = homes.find((h) => h.id === bot.id)
     if (!home) {
       targets.push({ botId: bot.id, botName: bot.name, status: 'noHome' })
       continue
     }
-    const targetDir = join(home, 'skills', SKILL_NAME)
+    const targetDir = skillDir(home.dir)
     targets.push({
       botId: bot.id,
       botName: bot.name,
       targetDir: displayPath(targetDir, paths.homeDir),
-      status: files ? await targetStatus(targetDir, files) : 'missing'
+      status: files ? overallStatus(classifyAll(await readInstalled(targetDir), files, records[bot.id])) : 'missing'
     })
   }
   return {
@@ -172,24 +275,95 @@ export class SkillInstallError extends Error {
   }
 }
 
-/** Writes the skill into the bot's home. Refuses to replace a modified copy unless `overwrite`. */
+/** Writes the given skill files atomically. */
+async function writeSkillFiles(dir: string, latest: SkillFiles, which: readonly SkillFile[]): Promise<void> {
+  for (const file of which) await writeFileAtomic(join(dir, file), latest[file])
+}
+
+/**
+ * Writes the skill into the bot's home and returns the fingerprints to store for that bot.
+ * Refuses to replace a copy the person edited unless `overwrite`.
+ */
 export async function installSkill(
   paths: SkillPaths,
   bot: OrcaBotSummary,
   outboxDir: string,
-  overwrite: boolean
-): Promise<void> {
-  const files = await readSkillSource(paths, outboxDir)
-  if (!files) throw new SkillInstallError('noSource', 'Skill files not found next to the plugin.')
+  overwrite: boolean,
+  records: SkillInstallRecords,
+  now: number
+): Promise<SkillInstallRecord> {
+  const latest = await readSkillSource(paths, outboxDir)
+  if (!latest) throw new SkillInstallError('noSource', 'Skill files not found next to the plugin.')
   const home = await findBotHome(paths.botsRoot, bot.id)
   if (!home) throw new SkillInstallError('noHome', `Home folder of bot "${bot.name}" not found.`)
-  const targetDir = join(home, 'skills', SKILL_NAME)
-  const status = await targetStatus(targetDir, files)
-  if (status === 'different' && !overwrite) {
-    throw new SkillInstallError('exists', 'A different copy of the skill is already installed.')
+  const targetDir = skillDir(home)
+  const installed = await readInstalled(targetDir)
+  const states = classifyAll(installed, latest, records[bot.id])
+  if (overallStatus(states) === 'modified' && !overwrite) {
+    throw new SkillInstallError('exists', 'The installed copy of the skill was edited.')
   }
-  await mkdir(targetDir, { recursive: true })
-  for (const file of SKILL_FILES) {
-    await writeFile(join(targetDir, file), files[file] ?? '', 'utf8')
+  await writeSkillFiles(
+    targetDir,
+    latest,
+    SKILL_FILES.filter((f) => installed[f] !== latest[f])
+  )
+  const files = {} as Record<SkillFile, string | null>
+  for (const file of SKILL_FILES) files[file] = fingerprint(latest[file])
+  return { botName: bot.name, files, updatedAt: now }
+}
+
+export type SkillSyncChange = {
+  botName: string
+  /** Files replaced with the new version. */
+  updated: SkillFile[]
+  /** Files left alone because they were edited by hand (newly found this run or still pending). */
+  edited: SkillFile[]
+}
+
+/**
+ * Runs on every worker start. For each bot home that has the skill installed: files still
+ * matching the fingerprint of what the plugin wrote are replaced with the new version; edited
+ * files are left alone; missing files are not recreated. Returns the updated records (the same
+ * object when nothing changed) and what happened per bot.
+ */
+export async function syncInstalledSkills(
+  paths: SkillPaths,
+  outboxDir: string,
+  records: SkillInstallRecords,
+  now: number
+): Promise<{ records: SkillInstallRecords; changes: SkillSyncChange[] }> {
+  const latest = await readSkillSource(paths, outboxDir)
+  if (!latest) return { records, changes: [] }
+  const next: SkillInstallRecords = { ...records }
+  let changed = false
+  const changes: SkillSyncChange[] = []
+  for (const home of await listBotHomes(paths.botsRoot)) {
+    const targetDir = skillDir(home.dir)
+    const installed = await readInstalled(targetDir)
+    const record = records[home.id]
+    if (SKILL_FILES.every((f) => installed[f] === null)) {
+      // Not installed (or removed by the person): forget it, never reinstall on our own.
+      if (record) {
+        delete next[home.id]
+        changed = true
+      }
+      continue
+    }
+    const states = classifyAll(installed, latest, record)
+    const updated = SKILL_FILES.filter((f) => states[f] === 'unmodified')
+    const edited = SKILL_FILES.filter((f) => states[f] === 'modified')
+    await writeSkillFiles(targetDir, latest, updated)
+    const files = {} as Record<SkillFile, string | null>
+    for (const file of SKILL_FILES) {
+      files[file] =
+        states[file] === 'current' || states[file] === 'unmodified' ? fingerprint(latest[file]) : (record?.files[file] ?? null)
+    }
+    const same = record && SKILL_FILES.every((f) => record.files[f] === files[f]) && record.botName === home.name
+    if (!same) {
+      next[home.id] = { botName: home.name, files, updatedAt: now }
+      changed = true
+    }
+    if (updated.length > 0 || edited.length > 0) changes.push({ botName: home.name, updated, edited })
   }
+  return { records: changed ? next : records, changes }
 }

@@ -15,7 +15,9 @@ export const STORAGE_KEYS = {
   cardMap: 'feishu.cardMap',
   selectedBots: 'feishu.selectedBots',
   dedupe: 'feishu.dedupe',
-  routes: 'feishu.routes'
+  routes: 'feishu.routes',
+  /** Fingerprints of the skill files installed per bot (onboarding/skill-install.ts). */
+  skillInstalls: 'feishu.skillInstalls'
 } as const
 
 export const SECRET_KEYS = {
