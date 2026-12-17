@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-17
+
 ### Added
 
 - **Hold Needs you while you are at Orca (macOS).** A new Needs you card waits while Orca is the frontmost app, the screen is unlocked and you used the keyboard or mouse recently, and is sent once you step away or after the longest hold (defaults: away after 5 idle minutes, hold at most 10 minutes). Items handled in Orca meanwhile are never sent. New settings `needsYouHoldWhenActive`, `needsYouActiveIdleMinutes` and `needsYouHoldMaxMinutes`; other systems send at once as before.
@@ -126,7 +128,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.1...v0.4.2
