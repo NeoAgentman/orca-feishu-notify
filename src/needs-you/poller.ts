@@ -1,6 +1,7 @@
 // Polls the selected Orca bots for Needs you items, sends one interactive card per new item
 // (deduplicated per item and set of unanswered asks), and updates open tracked cards in place
-// once their item is handled in Orca, replaced by a newer question, or deleted.
+// once their item is handled in Orca, replaced by a newer question, or deleted. While the owner is
+// at Orca (see presence.ts), a new card is held back until they step away or the longest hold ends.
 import { randomUUID } from 'node:crypto'
 import type { FeishuClient, FeishuCredentials } from '../feishu/client'
 import type { DeliveryRecord, ReplyRecord } from '../shared/protocol'
@@ -36,6 +37,7 @@ import {
   type ExecOrcaFn,
   type OrcaItemDetail
 } from './orca-cli'
+import { unknownPresence, type Presence, type PresenceProbe } from './presence'
 
 /** Tracked cards older than 30 days stop being checked and are closed without updating Feishu. */
 export const TRACKED_CARD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
@@ -134,13 +136,18 @@ export class NeedsYouPoller {
   private timer: ReturnType<typeof setInterval> | null = null
   /** Last poll error, shown in the panel until the next successful poll. */
   lastError: string | undefined
+  /** When each held card (by dedupe key) was first seen; in memory only. */
+  private readonly heldSince = new Map<string, number>()
+  /** Set by `flushHeld`: send held cards now, whatever the presence check says. */
+  private ignoreHold = false
 
   constructor(
     private readonly ctx: WorkerContext,
     private readonly feishu: FeishuClient,
     private readonly deliveries: DeliveryService,
     private readonly execOrca: ExecOrcaFn,
-    private readonly readSelectedBots: () => Promise<string[]>
+    private readonly readSelectedBots: () => Promise<string[]>,
+    private readonly presence: PresenceProbe = unknownPresence
   ) {}
 
   /** (Re)starts the periodic poll; `intervalSeconds <= 0` only stops it. */
@@ -165,6 +172,22 @@ export class NeedsYouPoller {
     await this.polling
   }
 
+  /**
+   * Sends the cards being held, ignoring the presence check. Called before the worker stops: once
+   * stopped nothing polls until Orca starts it again, so a held card would otherwise wait too long.
+   */
+  async flushHeld(): Promise<void> {
+    if (this.heldSince.size === 0) return
+    await this.polling
+    if (this.ctx.isDisposed() || this.heldSince.size === 0) return
+    this.ignoreHold = true
+    try {
+      await this.poll()
+    } finally {
+      this.ignoreHold = false
+    }
+  }
+
   async poll(): Promise<void> {
     if (this.polling || this.ctx.isDisposed()) return
     this.polling = this.pollOnce().finally(() => {
@@ -176,12 +199,22 @@ export class NeedsYouPoller {
   private async pollOnce(): Promise<void> {
     const { ctx } = this
     try {
-      const [{ needsYouEnabled }, selectedBots, { creds }] = await Promise.all([
+      const [settings, selectedBots, { creds }] = await Promise.all([
         ctx.readSettings(),
         this.readSelectedBots(),
         ctx.readCredentials()
       ])
-      if (!needsYouEnabled || !creds) return
+      if (!settings.needsYouEnabled || !creds) return
+      const holdEnabled = settings.needsYouHoldWhenActive === true && !this.ignoreHold
+      const holdMaxMs = (settings.needsYouHoldMaxMinutes ?? 0) * 60_000
+      const idleThresholdSeconds = (settings.needsYouActiveIdleMinutes ?? 0) * 60
+      let presence: Presence | null = null
+      const readPresence = async (): Promise<Presence> => {
+        presence ??= await this.presence(idleThresholdSeconds)
+        return presence
+      }
+      const seenKeys = new Set<string>()
+      let allBotsListed = true
 
       this.lastError = undefined
       const itemDetailCache = new Map<number, ItemShowResult>()
@@ -210,6 +243,7 @@ export class NeedsYouPoller {
           items = await fetchNeedsYouItems(botName, this.execOrca)
         } catch (err) {
           const msg = errorMessage(err)
+          allBotsListed = false
           this.lastError = `${botName}: ${msg}`
           ctx.log(`[needs-you] Poll error for ${botName}: ${msg}`)
           await ctx.broadcast()
@@ -231,6 +265,19 @@ export class NeedsYouPoller {
 
           const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
           if (isDeduped(dedupeMap, dedupeKey, ctx.nowFn())) continue
+          seenKeys.add(dedupeKey)
+
+          if (holdEnabled) {
+            const seenAt = ctx.nowFn()
+            const firstSeen = this.heldSince.get(dedupeKey) ?? seenAt
+            if (seenAt - firstSeen < holdMaxMs && (await readPresence()).status === 'present') {
+              if (!this.heldSince.has(dedupeKey)) {
+                this.heldSince.set(dedupeKey, firstSeen)
+                ctx.log(`[needs-you] Holding card for ${botName} #${item.number ?? '?'}: owner is at Orca`)
+              }
+              continue
+            }
+          }
 
           const t = ctx.t()
           const card = buildNeedsYouCard(botName, item, pendingAsks, t, detail?.needsYouComment)
@@ -250,6 +297,7 @@ export class NeedsYouPoller {
           }
 
           if (result.status === 'sent' && result.messageId) {
+            this.heldSince.delete(dedupeKey)
             sentThisPoll.add(result.messageId)
             await ctx.orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, dedupeKey, now))
             if (typeof item.number === 'number' && item.number > 0) {
@@ -274,6 +322,13 @@ export class NeedsYouPoller {
 
           await this.deliveries.appendRecord(record)
           await ctx.broadcast()
+        }
+      }
+
+      // Forget held cards whose item left Needs you (or got a new question) before being sent.
+      if (allBotsListed) {
+        for (const key of this.heldSince.keys()) {
+          if (!seenKeys.has(key)) this.heldSince.delete(key)
         }
       }
 

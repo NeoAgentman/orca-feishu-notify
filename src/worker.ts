@@ -18,6 +18,7 @@ import { QrAuthManager, type FetchLike } from './feishu/qr-auth'
 import { resolveLang, translator, type Lang, type Translate } from './i18n'
 import { defaultExecOrca, fetchOrcaBots, type ExecOrcaFn } from './needs-you/orca-cli'
 import { NeedsYouPoller } from './needs-you/poller'
+import { createPresenceProbe, unknownPresence, type PresenceProbe } from './needs-you/presence'
 import { NeedsYouReplyHandler } from './needs-you/reply-handler'
 import { OnboardingService } from './onboarding/service'
 import { defaultSkillPaths, type SkillPaths } from './onboarding/skill-install'
@@ -46,6 +47,8 @@ export type WorkerTestOverrides = {
   sleepFn?: (ms: number, signal: AbortSignal) => Promise<void>
   nowFn?: () => number
   execOrcaFn?: ExecOrcaFn
+  /** Replaces the check for whether the owner is at Orca (holds Needs you cards). */
+  presenceProbe?: PresenceProbe
   disableTimers?: boolean
   /** Start the outbox file watch even when timers are disabled. */
   enableOutboxWatch?: boolean
@@ -77,6 +80,9 @@ const UI_LOCALE_KEY = 'feishu.uiLocale'
  * recorded, so the next start does not send it again. Bounded because Orca stops the worker anyway.
  */
 const SHUTDOWN_WAIT_MS = 10_000
+
+/** How long `deactivate` spends sending Needs you cards held while the owner was at Orca. */
+const FLUSH_HELD_WAIT_MS = 1_500
 
 let testOverrides: WorkerTestOverrides = {}
 let activeDeactivate: (() => Promise<void> | void) | null = null
@@ -218,7 +224,9 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const feishu = new FeishuClient({ fetchFn: overrides.fetchFn, nowFn, getTranslate: ctx.t })
   const deliveries = new DeliveryService(ctx, feishu)
-  const poller = new NeedsYouPoller(ctx, feishu, deliveries, execOrcaFn, readSelectedBots)
+  // Tests without timers never run the real macOS checks unless they pass their own probe.
+  const presenceProbe = overrides.presenceProbe ?? (disableTimers ? unknownPresence : createPresenceProbe())
+  const poller = new NeedsYouPoller(ctx, feishu, deliveries, execOrcaFn, readSelectedBots, presenceProbe)
   const outbox = new OutboxService(ctx, deliveries, {
     enableWatch: !disableTimers || overrides.enableOutboxWatch === true,
     debounceMs: overrides.outboxDebounceMs,
@@ -424,6 +432,16 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const shutdownWaitMs = overrides.shutdownWaitMs ?? SHUTDOWN_WAIT_MS
   activeDeactivate = async () => {
+    // Orca gives deactivate about 2 seconds: send held Needs you cards first, within part of it.
+    let flushTimer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      poller.flushHeld().catch(() => {}),
+      new Promise<void>((resolve) => {
+        flushTimer = setTimeout(resolve, FLUSH_HELD_WAIT_MS)
+        flushTimer.unref?.()
+      })
+    ])
+    clearTimeout(flushTimer)
     disposed = true
     poller.stopTimer()
     wsClient.stop('disconnected')

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Hold Needs you while you are at Orca (macOS).** A new Needs you card waits while Orca is the frontmost app, the screen is unlocked and you used the keyboard or mouse recently, and is sent once you step away or after the longest hold (defaults: away after 5 idle minutes, hold at most 10 minutes). Items handled in Orca meanwhile are never sent. New settings `needsYouHoldWhenActive`, `needsYouActiveIdleMinutes` and `needsYouHoldMaxMinutes`; other systems send at once as before.
+
 ## [0.4.4] - 2026-12-16
 
 ### Added

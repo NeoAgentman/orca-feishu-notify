@@ -11,6 +11,15 @@ import { parseStoredConfig } from '../store/store'
 export const DEFAULT_SCAN_INTERVAL_SECONDS = 60
 export const DEFAULT_NEEDS_YOU_INTERVAL_SECONDS = 30
 export const MIN_NEEDS_YOU_INTERVAL_SECONDS = 10
+export const DEFAULT_ACTIVE_IDLE_MINUTES = 5
+export const ACTIVE_IDLE_MINUTES_RANGE = { min: 1, max: 60 } as const
+export const DEFAULT_HOLD_MAX_MINUTES = 10
+export const HOLD_MAX_MINUTES_RANGE = { min: 1, max: 240 } as const
+
+function clampInt(value: unknown, fallback: number, range: { min: number; max: number }): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(range.max, Math.max(range.min, Math.floor(value)))
+}
 
 export type PluginSettings = {
   outboxDir: string
@@ -23,6 +32,12 @@ export type PluginSettings = {
    */
   needsYouBotName: string
   needsYouIntervalSeconds: number
+  /** Hold new Needs you cards while the owner is at Orca (macOS only). */
+  needsYouHoldWhenActive: boolean
+  /** Keyboard/mouse idle time (minutes) after which the owner counts as away. */
+  needsYouActiveIdleMinutes: number
+  /** Longest time (minutes) a card is held before it is sent anyway. */
+  needsYouHoldMaxMinutes: number
   replyEnabled: boolean
   language: LanguageSetting
 }
@@ -48,6 +63,9 @@ export function normalizeSettings(all: Record<string, unknown>): PluginSettings 
     needsYouEnabled: all.needsYouEnabled === true,
     needsYouBotName,
     needsYouIntervalSeconds,
+    needsYouHoldWhenActive: all.needsYouHoldWhenActive !== false,
+    needsYouActiveIdleMinutes: clampInt(all.needsYouActiveIdleMinutes, DEFAULT_ACTIVE_IDLE_MINUTES, ACTIVE_IDLE_MINUTES_RANGE),
+    needsYouHoldMaxMinutes: clampInt(all.needsYouHoldMaxMinutes, DEFAULT_HOLD_MAX_MINUTES, HOLD_MAX_MINUTES_RANGE),
     replyEnabled: all.replyEnabled !== false,
     language: normalizeLanguageSetting(all.language)
   }

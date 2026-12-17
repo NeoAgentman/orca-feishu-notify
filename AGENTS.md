@@ -20,7 +20,7 @@ How it runs inside Orca (see `orca-plugin.json`, manifest v2):
 | `main` | `src/worker.ts` | Worker entry: builds the context, wires services, registers panel handlers |
 | `contributes.events` | `agent.status.changed` | Only wakes the worker in the background; the handler ignores the event |
 | `contributes.panels[0].entry` | `src/panel/index.ts` | HTML side panel (Records, Settings, setup guide) |
-| `contributes.settings` | `outboxDir`, `scanIntervalSeconds`, `retentionDays`, `needsYouEnabled`, `needsYouBotName` (legacy), `needsYouIntervalSeconds`, `replyEnabled`, `language` | User settings; keys are persisted |
+| `contributes.settings` | `outboxDir`, `scanIntervalSeconds`, `retentionDays`, `needsYouEnabled`, `needsYouBotName` (legacy), `needsYouIntervalSeconds`, `needsYouHoldWhenActive`, `needsYouActiveIdleMinutes`, `needsYouHoldMaxMinutes`, `replyEnabled`, `language` | User settings; keys are persisted |
 | `capabilities` | `secrets:own`, `storage:own`, `settings:own`, `notifications:show`, `agent:read` | Everything the plugin may do; adding one changes what users must approve |
 | `engines.orca` | `>=1.4.246` | Minimum Orca version |
 
@@ -37,7 +37,7 @@ src/worker.ts            Worker entry: wires services together
 src/worker/              Shared worker context, settings normalisation, deliveries, panel request handlers
 src/feishu/              Feishu/Lark HTTP client, WebSocket long connection, QR app registration
 src/outbox/              Outbox scan, file watch, archive cleanup, settings input parsing
-src/needs-you/           Orca CLI wrapper, Needs you cards, poller, reply handling
+src/needs-you/           Orca CLI wrapper, Needs you cards, poller, reply handling, presence check (macOS)
 src/onboarding/          First-run guide state, setup checks (verifier), skill installer and updater, CLI copy to ~/.feishu-notify/bin
 src/panel/               HTML panel: Records, Settings, setup guide, panel <-> worker requests
 src/i18n/                English (en.ts) and Chinese (zh.ts) message tables

@@ -172,6 +172,8 @@ With **Auto-push Needs you** on, the plugin checks the selected bots every 30 se
 
 Before an answer is written back, the plugin checks that it came from your `open_id`, that the bot is still selected, and that the question is still open. It then mails the answer to the bot, in the chat that owns the item (or the bot's Home Chat if that chat was closed), and updates the card in place. If the answer cannot be written back, the toast says why; you can still answer in Orca. When you handle a Needs you item in Orca instead, its Feishu card updates automatically on the next check.
 
+**Hold while you are at Orca** (macOS, on by default): when a new Needs you item arrives while Orca is the frontmost app, the screen is unlocked and you used the keyboard or mouse in the last 5 minutes, the card is not sent yet, since you can already see the item in Orca. It is sent once you step away (another app in front, idle for 5 minutes, or screen locked), or after 10 minutes if the item is still waiting. Items you handle in Orca meanwhile are never sent. If Orca stops the plugin's background worker while a card is held, the card is sent right before it stops. Both times can be changed in Orca's plugin settings. The check uses the built-in `ioreg` and `lsappinfo` commands and needs no extra permission; on Windows and Linux cards are sent at once as before.
+
 > **Only quoted replies count.** A plain message to the bot that does not quote a Needs you card is dropped silently: there is no reply and it is not forwarded anywhere. The bot is not a chat assistant.
 
 ### Agent skill for Orca bots
@@ -197,6 +199,9 @@ These settings are in Orca's plugin settings and also in the panel:
 | Keep sent/failed files | `retentionDays` | `30` | 0–365 days; `0` disables cleanup. Runs at startup and once a day |
 | Auto-push Needs you | `needsYouEnabled` | `false` | Send new Needs you items from the selected bots. The setup guide recommends turning it on |
 | Needs you poll interval | `needsYouIntervalSeconds` | `30` | 10–600 seconds |
+| Hold while you are at Orca | `needsYouHoldWhenActive` | `true` | macOS only. Hold new Needs you cards while Orca is in front and you are active |
+| Away after idle | `needsYouActiveIdleMinutes` | `5` | 1–60 minutes without keyboard or mouse input |
+| Longest hold | `needsYouHoldMaxMinutes` | `10` | 1–240 minutes, then the card is sent anyway |
 | Reply to Needs you from Feishu | `replyEnabled` | `true` | Keep the long connection open to receive button clicks and quoted replies |
 | Language | `language` | `auto` | `auto`, `zh` or `en`. Auto follows Orca's UI language, or the system language before the panel first opens |
 | Legacy bot name | `needsYouBotName` | — | Old single-bot setting, migrated to the bot list automatically. Leave it empty |

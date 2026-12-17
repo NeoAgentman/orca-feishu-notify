@@ -84,6 +84,31 @@
         "maximum": 600
       },
       {
+        "key": "needsYouHoldWhenActive",
+        "title": "人在 Orca 前时先不推送 / Hold while you are at Orca",
+        "description": "仅 macOS：Orca 在最前面、屏幕没锁、且最近有键盘鼠标操作时，新的 Needs you 先不发飞书；你离开后，或等待超过最长时间仍未处理，再补发。其他系统照常发送。 / macOS only: while Orca is the frontmost app, the screen is unlocked and you used the keyboard or mouse recently, new Needs you items wait instead of going to Feishu. They are sent once you step away, or after the longest wait if still unanswered. Other systems send as before.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "needsYouActiveIdleMinutes",
+        "title": "多久没操作算离开（分钟） / Away after idle (minutes)",
+        "description": "键盘鼠标超过这么多分钟没有操作，就算你已离开，暂缓的 Needs you 会发出。 / After this many minutes without keyboard or mouse input you count as away, and held Needs you items are sent.",
+        "type": "integer",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 60
+      },
+      {
+        "key": "needsYouHoldMaxMinutes",
+        "title": "最长暂缓时间（分钟） / Longest hold (minutes)",
+        "description": "Needs you 最多暂缓这么久；到时仍未处理，即使你还在 Orca 前也会发飞书。 / A Needs you item waits at most this long; if still unanswered by then, it goes to Feishu even while you are at Orca.",
+        "type": "integer",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 240
+      },
+      {
         "key": "replyEnabled",
         "title": "在飞书回复 Needs you / Reply to Needs you from Feishu",
         "description": "保持飞书长连接（WebSocket），接收 Needs you 卡片按钮点击和引用回复（仅限本人）。 / Maintain a Feishu WebSocket long connection to receive Needs you card button clicks and quoted text replies (owner only).",

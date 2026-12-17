@@ -9,6 +9,7 @@ import type { DeliveryService } from '../worker/deliveries'
 import { buildClosedNeedsYouCard } from './cards'
 import type { ExecOrcaFn } from './orca-cli'
 import { MAX_CARD_UPDATE_FAILURES, NeedsYouPoller, TRACKED_CARD_MAX_AGE_MS } from './poller'
+import type { Presence, PresenceProbe } from './presence'
 
 const DEMO_CREDS: FeishuCredentials = {
   appId: 'cli_demo_poller',
@@ -34,6 +35,8 @@ function createHarness(opts: {
   selectedBots?: string[]
   lang?: Lang
   now?: number
+  settings?: Record<string, unknown>
+  presence?: PresenceProbe
 }): PollerHarness {
   const storage = new Map<string, unknown>()
   if (opts.initialCards !== undefined) {
@@ -72,7 +75,8 @@ function createHarness(opts: {
       needsYouBotName: '',
       needsYouIntervalSeconds: 30,
       replyEnabled: true,
-      language: 'auto' as const
+      language: 'auto' as const,
+      ...opts.settings
     }),
     readCredentials: async () => ({
       domain: 'feishu' as const,
@@ -109,7 +113,8 @@ function createHarness(opts: {
     feishu,
     deliveries,
     opts.execOrca,
-    async () => opts.selectedBots ?? ['Assistant']
+    async () => opts.selectedBots ?? ['Assistant'],
+    opts.presence
   )
 
   return {
@@ -653,5 +658,120 @@ describe('NeedsYouPoller tracked card reconciliation', () => {
       translator('en')
     )
     assert.ok(cardText(unknownStatus).includes('archived_later'))
+  })
+})
+
+describe('NeedsYouPoller hold while the owner is at Orca', () => {
+  const HOLD_SETTINGS = { needsYouHoldWhenActive: true, needsYouActiveIdleMinutes: 5, needsYouHoldMaxMinutes: 10 }
+
+  function needsYouOrca(state: { status: string }): ExecOrcaFn {
+    return async (args) => {
+      if (args[1] === 'item' && args[2] === 'list') {
+        const items = state.status === 'needs_you'
+          ? [{ uid: 'u7', number: 7, title: 'Pick a name', status: 'needs_you' }]
+          : []
+        return JSON.stringify({ ok: true, result: { items } })
+      }
+      if (args[1] === 'item' && args[2] === 'show') {
+        return JSON.stringify({
+          ok: true,
+          result: {
+            item: { uid: 'u7', number: 7, title: 'Pick a name', status: state.status },
+            events: [
+              { id: 'n1', kind: 'status', data: { from: 'in_progress', to: 'needs_you' } },
+              { id: 'q1', kind: 'commented', actor: { kind: 'bot' }, data: { ask: { context: '', questions: [{ prompt: 'Which?', options: [{ label: 'A' }] }] } } }
+            ]
+          }
+        })
+      }
+      return JSON.stringify({ ok: true })
+    }
+  }
+
+  function probe(state: { presence: Presence['status'] }, thresholds: number[] = []): PresenceProbe {
+    return async (idleThresholdSeconds) => {
+      thresholds.push(idleThresholdSeconds)
+      return { status: state.presence }
+    }
+  }
+
+  test('holds the card while present and sends it once the owner steps away', async () => {
+    const orca = { status: 'needs_you' }
+    const who = { presence: 'present' as Presence['status'] }
+    const thresholds: number[] = []
+    const harness = createHarness({ execOrca: needsYouOrca(orca), settings: HOLD_SETTINGS, presence: probe(who, thresholds) })
+
+    await harness.poller.poll()
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 0)
+    assert.equal(thresholds[0], 300)
+    assert.equal(harness.logs.filter((l) => l.includes('Holding card')).length, 1)
+
+    who.presence = 'away'
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 1)
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 1)
+  })
+
+  test('sends anyway after the longest hold even while present', async () => {
+    const start = 1_700_000_000_000
+    const harness = createHarness({
+      now: start,
+      execOrca: needsYouOrca({ status: 'needs_you' }),
+      settings: HOLD_SETTINGS,
+      presence: probe({ presence: 'present' })
+    })
+    await harness.poller.poll()
+    harness.setNow(start + 9 * 60_000)
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 0)
+    harness.setNow(start + 10 * 60_000)
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 1)
+  })
+
+  test('flushHeld sends held cards at once, and does nothing when none are held', async () => {
+    const harness = createHarness({
+      execOrca: needsYouOrca({ status: 'needs_you' }),
+      settings: HOLD_SETTINGS,
+      presence: probe({ presence: 'present' })
+    })
+    await harness.poller.flushHeld()
+    assert.equal(harness.sentCards.length, 0)
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 0)
+    await harness.poller.flushHeld()
+    assert.equal(harness.sentCards.length, 1)
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 1)
+  })
+
+  test('never sends a held card whose item was handled in Orca', async () => {
+    const orca = { status: 'needs_you' }
+    const who = { presence: 'present' as Presence['status'] }
+    const harness = createHarness({ execOrca: needsYouOrca(orca), settings: HOLD_SETTINGS, presence: probe(who) })
+    await harness.poller.poll()
+    orca.status = 'in_progress'
+    await harness.poller.poll()
+    who.presence = 'away'
+    await harness.poller.poll()
+    assert.equal(harness.sentCards.length, 0)
+  })
+
+  test('sends at once when presence is unknown, locked or the hold is off', async () => {
+    for (const [presence, settings] of [
+      ['unknown', HOLD_SETTINGS],
+      ['locked', HOLD_SETTINGS],
+      ['present', { ...HOLD_SETTINGS, needsYouHoldWhenActive: false }]
+    ] as const) {
+      const harness = createHarness({
+        execOrca: needsYouOrca({ status: 'needs_you' }),
+        settings,
+        presence: probe({ presence })
+      })
+      await harness.poller.poll()
+      assert.equal(harness.sentCards.length, 1, presence)
+    }
   })
 })
