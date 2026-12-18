@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-18
+
 ### Changed
 
 - **Hold Needs you whenever you are at the computer (macOS).** The presence check no longer requires Orca to be the frontmost app: new Needs you cards now wait whenever the screen is unlocked and you used the keyboard or mouse recently, even if you switched to another app. Cards are still sent once you lock the screen, stay idle past `needsYouActiveIdleMinutes`, or reach `needsYouHoldMaxMinutes`. The check now runs only `ioreg` (no `lsappinfo`).
@@ -138,7 +140,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.3...v0.4.4

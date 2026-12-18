@@ -4,7 +4,7 @@
 
 Get important reminders from [Orca](https://github.com/stablyai/orca) on Feishu or Lark, and answer your bots' **Needs you** items right from the chat.
 
-> Version `0.4.6`. Please [report problems](https://github.com/NeoAgentman/orca-feishu-notify/issues).
+> Version `0.4.7`. Please [report problems](https://github.com/NeoAgentman/orca-feishu-notify/issues).
 
 | Records | Settings | Setup guide |
 |---|---|---|
