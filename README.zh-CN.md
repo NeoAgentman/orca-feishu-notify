@@ -4,7 +4,7 @@
 
 在飞书或 Lark 上接收 [Orca](https://github.com/stablyai/orca) 的重要提醒，并直接在聊天里回复 Bot 的 **Needs you** 事项。
 
-> 版本 `0.4.5`。遇到问题请[提交 issue](https://github.com/NeoAgentman/orca-feishu-notify/issues)。
+> 版本 `0.4.6`。遇到问题请[提交 issue](https://github.com/NeoAgentman/orca-feishu-notify/issues)。
 
 | 记录 | 设置 | 配置引导 |
 |---|---|---|

@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-17
+
 ### Changed
 
 - **Handling instructions in Feishu reply mail.** When a Needs you answer from Feishu is mailed to a bot (`Owner answered item #<n>`), the mail now follows the plugin's language setting (English or Chinese) and includes step-by-step instructions to read the item's `Version`, record the reply with `orca bot item set <n> --expected-version <Version> --status in-progress --comment ...` (or `--comment-file` for multi-line replies), and move to `in-progress` before changing to another status such as `waiting` or `done`. The agent skill (`skills/feishu-notify/SKILL.md`) documents the same steps.
@@ -132,7 +134,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.2...v0.4.3
