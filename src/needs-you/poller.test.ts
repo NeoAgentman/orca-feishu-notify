@@ -661,7 +661,7 @@ describe('NeedsYouPoller tracked card reconciliation', () => {
   })
 })
 
-describe('NeedsYouPoller hold while the owner is at Orca', () => {
+describe('NeedsYouPoller hold while the owner is active', () => {
   const HOLD_SETTINGS = { needsYouHoldWhenActive: true, needsYouActiveIdleMinutes: 5, needsYouHoldMaxMinutes: 10 }
 
   function needsYouOrca(state: { status: string }): ExecOrcaFn {

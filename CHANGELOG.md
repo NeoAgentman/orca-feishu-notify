@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **Hold Needs you whenever you are at the computer (macOS).** The presence check no longer requires Orca to be the frontmost app: new Needs you cards now wait whenever the screen is unlocked and you used the keyboard or mouse recently, even if you switched to another app. Cards are still sent once you lock the screen, stay idle past `needsYouActiveIdleMinutes`, or reach `needsYouHoldMaxMinutes`. The check now runs only `ioreg` (no `lsappinfo`).
+
 ## [0.4.6] - 2026-12-17
 
 ### Changed

@@ -172,7 +172,7 @@ macOS 和 Linux 上也可以直接运行 `./bin/notify.ts`。Windows 不支持 s
 
 写回之前，插件会确认：回答来自你的 `open_id`、该 Bot 仍在勾选列表里、问题仍未作答。确认后把回答发给 Bot（发到事项所属的对话；该对话已关闭则发到 Bot 的 Home Chat），信里附带如何把答复记到事项上并移出 Needs you 的处理方法，同时原地更新卡片。写回失败时，提示会说明原因，也可以直接在 Orca 里回答。在 Orca 里处理后，飞书卡片会在下一次检查时自动更新。
 
-**人在 Orca 前时先不推送**（仅 macOS，默认开启）：新的 Needs you 出现时，如果 Orca 在最前面、屏幕没锁、最近 5 分钟内用过键盘或鼠标，就先不发飞书，因为你在 Orca 里已经能看到。等你离开（切到别的应用、5 分钟没操作或锁屏）再发；如果 10 分钟后事项仍在等你，也会发。期间在 Orca 里处理掉的事项不会再发。如果暂缓期间 Orca 停掉了插件的后台进程，停掉前会把暂缓的卡片先发出去。两个时间都可在 Orca 的插件设置里改。判断用系统自带的 `ioreg` 和 `lsappinfo` 命令，不需要额外权限；Windows 和 Linux 照常立即发送。
+**人在电脑前时先不推送**（仅 macOS，默认开启）：新的 Needs you 出现时，如果屏幕没锁、最近 5 分钟内用过键盘或鼠标，就先不发飞书（切到别的应用也会继续暂缓）。等你离开（5 分钟没操作或锁屏）再发；如果 10 分钟后事项仍在等你，也会发。期间在 Orca 里处理掉的事项不会再发。如果暂缓期间 Orca 停掉了插件的后台进程，停掉前会把暂缓的卡片先发出去。两个时间都可在 Orca 的插件设置里改。判断用系统自带的 `ioreg` 命令，不需要额外权限；Windows 和 Linux 照常立即发送。
 
 > **只认引用回复。** 发给机器人的普通消息，只要没有引用 Needs you 卡片，就会被静默丢弃：不回复，也不转发到任何地方。这个机器人不是聊天助手。
 
@@ -199,7 +199,7 @@ agent 第一次要发提醒时，会先问你哪些情况用哪一级、是否�
 | 已发送/失败文件保留天数 | `retentionDays` | `30` | 0–365 天，`0` 表示不清理。启动时清理一次，之后每天一次 |
 | 自动推送 Needs you | `needsYouEnabled` | `false` | 推送所选 Bot 的新 Needs you 事项。配置引导推荐开启 |
 | Needs you 检查间隔 | `needsYouIntervalSeconds` | `30` | 10–600 秒 |
-| 人在 Orca 前时先不推送 | `needsYouHoldWhenActive` | `true` | 仅 macOS。Orca 在最前且你在操作时，新 Needs you 先不发 |
+| 人在电脑前时先不推送 | `needsYouHoldWhenActive` | `true` | 仅 macOS。屏幕没锁且你在操作时，新 Needs you 先不发 |
 | 多久没操作算离开 | `needsYouActiveIdleMinutes` | `5` | 1–60 分钟没有键盘鼠标操作 |
 | 最长暂缓时间 | `needsYouHoldMaxMinutes` | `10` | 1–240 分钟，到时仍会发送 |
 | 在飞书回复 Needs you | `replyEnabled` | `true` | 保持长连接，接收按钮点击和引用回复 |

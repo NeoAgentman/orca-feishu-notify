@@ -32,7 +32,7 @@ export type PluginSettings = {
    */
   needsYouBotName: string
   needsYouIntervalSeconds: number
-  /** Hold new Needs you cards while the owner is at Orca (macOS only). */
+  /** Hold new Needs you cards while the owner is active at the computer (macOS only). */
   needsYouHoldWhenActive: boolean
   /** Keyboard/mouse idle time (minutes) after which the owner counts as away. */
   needsYouActiveIdleMinutes: number

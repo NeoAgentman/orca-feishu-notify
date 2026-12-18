@@ -1,7 +1,7 @@
 // Polls the selected Orca bots for Needs you items, sends one interactive card per new item
 // (deduplicated per item and set of unanswered asks), and updates open tracked cards in place
 // once their item is handled in Orca, replaced by a newer question, or deleted. While the owner is
-// at Orca (see presence.ts), a new card is held back until they step away or the longest hold ends.
+// active at the computer (see presence.ts), a new card is held back until they step away or the longest hold ends.
 import { randomUUID } from 'node:crypto'
 import type { FeishuClient, FeishuCredentials } from '../feishu/client'
 import type { DeliveryRecord, ReplyRecord } from '../shared/protocol'
@@ -273,7 +273,7 @@ export class NeedsYouPoller {
             if (seenAt - firstSeen < holdMaxMs && (await readPresence()).status === 'present') {
               if (!this.heldSince.has(dedupeKey)) {
                 this.heldSince.set(dedupeKey, firstSeen)
-                ctx.log(`[needs-you] Holding card for ${botName} #${item.number ?? '?'}: owner is at Orca`)
+                ctx.log(`[needs-you] Holding card for ${botName} #${item.number ?? '?'}: owner is active`)
               }
               continue
             }

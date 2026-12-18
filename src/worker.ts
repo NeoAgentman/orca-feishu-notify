@@ -47,7 +47,7 @@ export type WorkerTestOverrides = {
   sleepFn?: (ms: number, signal: AbortSignal) => Promise<void>
   nowFn?: () => number
   execOrcaFn?: ExecOrcaFn
-  /** Replaces the check for whether the owner is at Orca (holds Needs you cards). */
+  /** Replaces the check for whether the owner is active at the computer (holds Needs you cards). */
   presenceProbe?: PresenceProbe
   disableTimers?: boolean
   /** Start the outbox file watch even when timers are disabled. */
@@ -81,7 +81,7 @@ const UI_LOCALE_KEY = 'feishu.uiLocale'
  */
 const SHUTDOWN_WAIT_MS = 10_000
 
-/** How long `deactivate` spends sending Needs you cards held while the owner was at Orca. */
+/** How long `deactivate` spends sending Needs you cards held while the owner was active. */
 const FLUSH_HELD_WAIT_MS = 1_500
 
 let testOverrides: WorkerTestOverrides = {}

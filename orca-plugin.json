@@ -85,8 +85,8 @@
       },
       {
         "key": "needsYouHoldWhenActive",
-        "title": "人在 Orca 前时先不推送 / Hold while you are at Orca",
-        "description": "仅 macOS：Orca 在最前面、屏幕没锁、且最近有键盘鼠标操作时，新的 Needs you 先不发飞书；你离开后，或等待超过最长时间仍未处理，再补发。其他系统照常发送。 / macOS only: while Orca is the frontmost app, the screen is unlocked and you used the keyboard or mouse recently, new Needs you items wait instead of going to Feishu. They are sent once you step away, or after the longest wait if still unanswered. Other systems send as before.",
+        "title": "人在电脑前时先不推送 / Hold while you are at the computer",
+        "description": "仅 macOS：屏幕没锁且最近有键盘鼠标操作时，新的 Needs you 先不发飞书（切到别的应用也会暂缓）；你离开（锁屏或一段时间无操作）后，或等待超过最长时间仍未处理，再补发。其他系统照常发送。 / macOS only: while the screen is unlocked and you used the keyboard or mouse recently, new Needs you items wait instead of going to Feishu (even while using another app). They are sent once you step away (screen locked or idle), or after the longest wait if still unanswered. Other systems send as before.",
         "type": "boolean",
         "default": true
       },
@@ -102,7 +102,7 @@
       {
         "key": "needsYouHoldMaxMinutes",
         "title": "最长暂缓时间（分钟） / Longest hold (minutes)",
-        "description": "Needs you 最多暂缓这么久；到时仍未处理，即使你还在 Orca 前也会发飞书。 / A Needs you item waits at most this long; if still unanswered by then, it goes to Feishu even while you are at Orca.",
+        "description": "Needs you 最多暂缓这么久；到时仍未处理，即使你还在电脑前也会发飞书。 / A Needs you item waits at most this long; if still unanswered by then, it goes to Feishu even while you are at the computer.",
         "type": "integer",
         "default": 10,
         "minimum": 1,

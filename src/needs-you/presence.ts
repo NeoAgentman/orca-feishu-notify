@@ -1,7 +1,7 @@
-// Checks whether the owner is sitting at Orca right now (Orca is the frontmost app, the screen is
-// unlocked and keyboard/mouse were used recently), so a new Needs you card can wait instead of
-// pinging Feishu while the owner can already see it in Orca. Only macOS can tell; elsewhere, or when
-// a check fails, the answer is `unknown` and cards are sent as before.
+// Checks whether the owner is active at the computer right now (the screen is unlocked and
+// keyboard/mouse were used recently), so a new Needs you card can wait instead of pinging Feishu
+// while the owner is at their desk. Only macOS can tell; elsewhere, or when a check fails, the
+// answer is `unknown` and cards are sent as before.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -12,8 +12,6 @@ export type Presence = {
   status: 'unknown' | 'locked' | 'away' | 'present'
   /** Seconds since the last keyboard or mouse input, when known. */
   idleSeconds?: number
-  /** Whether Orca is the frontmost app, when known. */
-  orcaFrontmost?: boolean
 }
 
 export type PresenceProbe = (idleThresholdSeconds: number) => Promise<Presence>
@@ -38,16 +36,9 @@ export function parseScreenLocked(ioregRootOutput: string): boolean {
   return /"CGSSessionScreenIsLocked"\s*=\s*Yes/.test(ioregRootOutput)
 }
 
-/** True when `lsappinfo info -only bundleid -only name <front>` names Orca. */
-export function isOrcaAppInfo(lsappinfoOutput: string): boolean {
-  const bundle = /"CFBundleIdentifier"\s*=\s*"([^"]*)"/.exec(lsappinfoOutput)?.[1] ?? ''
-  const name = /"LSDisplayName"\s*=\s*"([^"]*)"/.exec(lsappinfoOutput)?.[1] ?? ''
-  return bundle === 'com.stablyai.orca' || bundle.startsWith('com.stablyai.orca.') || name === 'Orca'
-}
-
 /**
- * Builds the presence check. On macOS it runs `ioreg` and `lsappinfo` (built in, no extra
- * permission); on other platforms it always answers `unknown`.
+ * Builds the presence check. On macOS it runs `ioreg` (built in, no extra permission); on other
+ * platforms it always answers `unknown`.
  */
 export function createPresenceProbe(
   opts: { platform?: string; run?: RunCommandFn } = {}
@@ -57,19 +48,15 @@ export function createPresenceProbe(
   return async (idleThresholdSeconds) => {
     if (platform !== 'darwin') return { status: 'unknown' }
     try {
-      const [hid, root, front] = await Promise.all([
+      const [hid, root] = await Promise.all([
         run('ioreg', ['-c', 'IOHIDSystem', '-d', '4']),
-        run('ioreg', ['-n', 'Root', '-d', '1']),
-        run('lsappinfo', ['front'])
+        run('ioreg', ['-n', 'Root', '-d', '1'])
       ])
       if (parseScreenLocked(root)) return { status: 'locked' }
       const idleSeconds = parseHidIdleSeconds(hid)
-      const asn = front.trim()
-      if (idleSeconds === null || !asn) return { status: 'unknown' }
-      const info = await run('lsappinfo', ['info', '-only', 'bundleid', '-only', 'name', asn])
-      const orcaFrontmost = isOrcaAppInfo(info)
-      const present = orcaFrontmost && idleSeconds < idleThresholdSeconds
-      return { status: present ? 'present' : 'away', idleSeconds, orcaFrontmost }
+      if (idleSeconds === null) return { status: 'unknown' }
+      const present = idleSeconds < idleThresholdSeconds
+      return { status: present ? 'present' : 'away', idleSeconds }
     } catch {
       return { status: 'unknown' }
     }
