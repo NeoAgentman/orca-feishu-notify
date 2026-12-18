@@ -488,6 +488,20 @@ export const en = {
   'reply.reason.noCli': 'the orca command was not found.',
   'reply.reason.timeout': 'Orca did not respond in time.',
 
+  // Handoff mail sent to the bot when the owner replies from Feishu
+  'mail.itemHeader': 'Item #{n} "{title}"',
+  'mail.question': 'Question: {prompt}',
+  'mail.answer': 'Answer: {answer}',
+  'mail.askEventId': 'askEventId: {id}',
+  'mail.intro': 'This is the owner\'s reply from Feishu for Needs you item #{n}. Record it as their answer and continue.',
+  'mail.howToHeading': 'How to record this reply:',
+  'mail.howToStep1': '1. Run `orca bot item show {n}` to get the current Version.',
+  'mail.howToStep2': '2. Record the reply and move the item out of Needs you:\n   {cmd}',
+  'mail.howToStep2Multiline':
+    '2. Because the reply has multiple lines, pass "You said in Feishu: <reply above>" via `--comment-file` to record it and move the item out of Needs you:\n   {cmd}',
+  'mail.howToStatusNote':
+    '3. Note: while an item still has an unanswered question, it cannot move directly from Needs you to Waiting, Done, or another status (Orca will reject it). Move it to in-progress first, then change it to Waiting, Done, etc. as needed.',
+
   // QR authorization status
   'qrmsg.cancelled': 'QR authorization cancelled.',
   'qrmsg.initializing': 'Initializing Feishu / Lark app registration...',

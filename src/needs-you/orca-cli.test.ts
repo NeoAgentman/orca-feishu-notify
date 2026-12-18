@@ -1,5 +1,15 @@
+import { readFile } from 'node:fs/promises'
 import { assert, describe, test } from 'orca/testing'
-import { describeOrcaFailure, extractOwnerAnswer, fetchItemDetail, fetchNeedsYouItems } from './orca-cli'
+import { translator } from '../i18n'
+import {
+  buildItemAnswerMailBody,
+  describeOrcaFailure,
+  extractOwnerAnswer,
+  fetchItemDetail,
+  fetchNeedsYouItems,
+  quoteShellArg,
+  sendItemAnswerToOrca
+} from './orca-cli'
 
 describe('Needs-you watcher helpers', () => {
   test('parses orca bot item list --status needs_you --json output', async () => {
@@ -98,5 +108,105 @@ describe('Needs-you watcher helpers', () => {
     ]
     assert.equal(extractOwnerAnswer(withSilentRound, [], 'e9'), undefined)
     assert.equal(extractOwnerAnswer(withSilentRound, []), undefined)
+  })
+
+  test('quoteShellArg escapes single quotes safely for POSIX shells', () => {
+    assert.equal(quoteShellArg('You said in Feishu: Singapore'), "'You said in Feishu: Singapore'")
+    assert.equal(
+      quoteShellArg("You said in Feishu: Don't merge $HOME `id`"),
+      "'You said in Feishu: Don'\\''t merge $HOME `id`'"
+    )
+  })
+
+  test('buildItemAnswerMailBody includes localized handling instructions and escapes single quotes', () => {
+    const enBody = buildItemAnswerMailBody(
+      {
+        itemNumber: 42,
+        title: 'Choose deploy target',
+        prompt: 'Which region first?',
+        askEventId: 'e10',
+        answer: "Don't ship yet"
+      },
+      translator('en')
+    )
+    assert.ok(enBody.includes('Item #42 "Choose deploy target"'))
+    assert.ok(enBody.includes('Question: Which region first?'))
+    assert.ok(enBody.includes("Answer: Don't ship yet"))
+    assert.ok(enBody.includes('askEventId: e10'))
+    assert.ok(enBody.includes('orca bot item show 42'))
+    assert.ok(
+      enBody.includes(
+        "orca bot item set 42 --expected-version <Version> --status in-progress --comment 'You said in Feishu: Don'\\''t ship yet'"
+      )
+    )
+    assert.ok(enBody.includes('Move it to in-progress first'))
+
+    const zhBody = buildItemAnswerMailBody(
+      {
+        itemNumber: 42,
+        title: 'Choose deploy target',
+        prompt: 'Which region first?',
+        askEventId: 'e10',
+        answer: 'Singapore'
+      },
+      translator('zh')
+    )
+    assert.ok(zhBody.includes('事项 #42「Choose deploy target」'))
+    assert.ok(zhBody.includes('问题：Which region first?'))
+    assert.ok(zhBody.includes('答复：Singapore'))
+    assert.ok(zhBody.includes('orca bot item show 42'))
+    assert.ok(
+      zhBody.includes(
+        "orca bot item set 42 --expected-version <Version> --status in-progress --comment 'You said in Feishu: Singapore'"
+      )
+    )
+    assert.ok(zhBody.includes('必须先改成 in-progress'))
+
+    const multilineBody = buildItemAnswerMailBody(
+      {
+        itemNumber: 42,
+        title: 'Choose deploy target',
+        answer: 'Line 1\nLine 2'
+      },
+      translator('en')
+    )
+    assert.ok(multilineBody.includes('orca bot item set 42 --expected-version <Version> --status in-progress --comment-file -'))
+    assert.ok(!multilineBody.includes('--comment '))
+  })
+
+  test('sendItemAnswerToOrca writes the localized mail body with handling instructions to --body-file', async () => {
+    let seenArgs: readonly string[] = []
+    let bodyContent = ''
+    await sendItemAnswerToOrca(
+      {
+        botName: 'Assistant',
+        itemNumber: 42,
+        title: 'Choose deploy target',
+        prompt: 'Which region first?',
+        askEventId: 'e10',
+        answer: 'Singapore'
+      },
+      async (args) => {
+        seenArgs = args
+        const fileIdx = args.indexOf('--body-file')
+        if (fileIdx >= 0 && args[fileIdx + 1]) {
+          bodyContent = await readFile(args[fileIdx + 1], 'utf8')
+        }
+        return JSON.stringify({ ok: true, result: { id: 'msg_1' } })
+      },
+      translator('zh')
+    )
+
+    assert.equal(seenArgs[seenArgs.indexOf('--subject') + 1], 'Owner answered item #42')
+    assert.equal(seenArgs[seenArgs.indexOf('--item') + 1], '42')
+    assert.equal(seenArgs[seenArgs.indexOf('--type') + 1], 'handoff')
+    assert.ok(bodyContent.includes('事项 #42「Choose deploy target」'))
+    assert.ok(bodyContent.includes('orca bot item show 42'))
+    assert.ok(
+      bodyContent.includes(
+        "orca bot item set 42 --expected-version <Version> --status in-progress --comment 'You said in Feishu: Singapore'"
+      )
+    )
+    assert.ok(bodyContent.includes('必须先改成 in-progress'))
   })
 })

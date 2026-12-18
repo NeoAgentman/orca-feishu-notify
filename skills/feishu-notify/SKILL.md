@@ -111,3 +111,20 @@ node ~/.feishu-notify/bin/notify.ts --level normal \
   --body 'Upload timed out; it will retry tomorrow.' \
   --from 'nightly-backup' --dedupe-key "nightly-backup-$(date +%F)-fail"
 ```
+
+## Handling Feishu replies to Needs you / 处理飞书发回的 Needs you 答复
+
+When the user answers a **Needs you** card in Feishu (tapping an option button or quote-replying), the plugin forwards the reply to you as a handoff mail with the subject `Owner answered item #<n>`. Because this mail is not a native Orca answer, the item stays in **Needs you** until you record the reply yourself:
+用户在飞书里点 Needs you 卡片选项或引用卡片回复后，插件会给你发一封主题为 `Owner answered item #<n>` 的 handoff 信。这封信不算 Orca 里的本人作答，事项会留在 **Needs you**，需要你自己把答复记到事项上：
+
+1. Run `orca bot item show <n>` to get the item's current `Version`.
+   先运行 `orca bot item show <n>` 获取当前 `Version`。
+2. Record the reply and move the item out of **Needs you**:
+   记下答复并把事项移出 **Needs you**：
+   ```sh
+   orca bot item set <n> --expected-version <Version> --status in-progress --comment 'You said in Feishu: <reply>'
+   ```
+   If the reply contains single quotes or multiple lines, escape single quotes for your shell or pass the comment through `--comment-file`.
+   答复包含单引号或多行时，按 shell 规则转义单引号，或用 `--comment-file` 传入。
+3. While an item still has an unanswered question, Orca rejects moving it directly from **Needs you** to `waiting`, `done`, or another status — you must move it to `in-progress` first. Once the reply is recorded, change the status to `waiting`, `done`, etc. as needed and continue the work.
+   事项还有未回答问题时，不能从 **Needs you** 直接改成 `waiting`、`done` 等其他状态（会被拒绝），必须先改成 `in-progress`；记下之后再按需要改成 `waiting`、`done` 等并继续推进。

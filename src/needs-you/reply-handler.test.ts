@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { assert, describe, test } from 'orca/testing'
 import { buildNeedsYouCard, buildNeedsYouDedupeKey } from './cards'
 import { CARD_ACTION_KIND, extractNeedsYouComment, extractPendingAsks, findNeedsYouEventId, type OrcaBotItem, type OrcaPendingAsk } from './orca-cli'
@@ -161,6 +162,7 @@ describe('Needs-you interactive cards and secure reply handler', () => {
 
   test('button click validates owner open_id, bot allowlist, writes back once (idempotent), and updates card', async () => {
     const orcaCalls: Array<readonly string[]> = []
+    const mailBodies: string[] = []
     const cardUpdates: Array<{ messageId: string; card: Record<string, unknown> }> = []
     const markedReplied: string[] = []
     const callOrder: string[] = []
@@ -210,6 +212,10 @@ describe('Needs-you interactive cards and secure reply handler', () => {
               ]
             }
           })
+        }
+        const bodyIdx = args.indexOf('--body-file')
+        if (bodyIdx >= 0 && args[bodyIdx + 1]) {
+          mailBodies.push(await readFile(args[bodyIdx + 1], 'utf8'))
         }
         return JSON.stringify({ ok: true, result: { id: 'msg_1' } })
       }
@@ -269,6 +275,14 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     assert.equal(send[send.indexOf('--item') + 1], '42')
     assert.equal(send[send.indexOf('--type') + 1], 'handoff')
     assert.ok(!send.includes('--chat'))
+    assert.equal(mailBodies.length, 1)
+    assert.ok(mailBodies[0].includes('orca bot item show 42'))
+    assert.ok(
+      mailBodies[0].includes(
+        "orca bot item set 42 --expected-version <Version> --status in-progress --comment 'You said in Feishu: Singapore'"
+      )
+    )
+    assert.ok(mailBodies[0].includes('Move it to in-progress first'))
 
     // 4. Duplicate click is idempotent (no second orchestration send)
     const sendCountBefore = orcaCalls.filter((a) => a[0] === 'orchestration').length

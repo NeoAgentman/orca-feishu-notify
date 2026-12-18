@@ -6,6 +6,7 @@ import { unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { defaultTranslate, type Translate } from '../i18n'
 import type { OrcaBotSummary } from '../shared/protocol'
 
 const execFileAsync = promisify(execFile)
@@ -409,32 +410,62 @@ export async function fetchItemDetail(
   }
 }
 
+/** Quotes text as a single POSIX shell argument (`'` becomes `'\''`). */
+export function quoteShellArg(text: string): string {
+  return `'${text.replace(/'/g, "'\\''")}'`
+}
+
+export interface ItemAnswerMailParams {
+  itemNumber: number
+  title: string
+  prompt?: string
+  askEventId?: string
+  answer: string
+}
+
+/** Builds the handoff mail body forwarded to a bot when the owner replies from Feishu. */
+export function buildItemAnswerMailBody(
+  params: ItemAnswerMailParams,
+  t: Translate = defaultTranslate
+): string {
+  const headerLines = [
+    t('mail.itemHeader', { n: params.itemNumber, title: params.title }),
+    params.prompt ? t('mail.question', { prompt: params.prompt }) : '',
+    t('mail.answer', { answer: params.answer }),
+    params.askEventId ? t('mail.askEventId', { id: params.askEventId }) : '',
+    t('mail.intro', { n: params.itemNumber })
+  ].filter(Boolean)
+
+  const isMultiline = /[\r\n]/.test(params.answer)
+  const baseCmd = `orca bot item set ${params.itemNumber} --expected-version <Version> --status in-progress`
+  const setCmd = isMultiline
+    ? `${baseCmd} --comment-file -`
+    : `${baseCmd} --comment ${quoteShellArg(`You said in Feishu: ${params.answer}`)}`
+
+  const instructionLines = [
+    t('mail.howToHeading'),
+    t('mail.howToStep1', { n: params.itemNumber }),
+    t(isMultiline ? 'mail.howToStep2Multiline' : 'mail.howToStep2', { cmd: setCmd }),
+    t('mail.howToStatusNote')
+  ]
+
+  return `${headerLines.join('\n')}\n\n${instructionLines.join('\n')}`
+}
+
 /**
  * Mails the owner's answer to the bot as a handoff about the item. `--item` lands it in the chat
  * that owns the item, or in the bot's Home Chat once that chat is closed; naming the chat with
  * `--chat` instead fails with `session_caller_not_live` when it is closed.
  */
 export async function sendItemAnswerToOrca(
-  params: {
-    botName: string
-    itemNumber: number
-    title: string
-    prompt?: string
-    askEventId?: string
-    answer: string
-  },
-  execOrca: ExecOrcaFn = defaultExecOrca
+  params: ItemAnswerMailParams & { botName: string },
+  execOrca: ExecOrcaFn = defaultExecOrca,
+  t: Translate = defaultTranslate
 ): Promise<void> {
-  const bodyLines = [
-    `事项 #${params.itemNumber}「${params.title}」`,
-    params.prompt ? `问题：${params.prompt}` : '',
-    `答复：${params.answer}`,
-    params.askEventId ? `askEventId：${params.askEventId}` : '',
-    `这是 Owner 从飞书回复的 Needs you 事项答复，请作为本人对事项 #${params.itemNumber} 的回答记录并继续推进。`
-  ].filter(Boolean)
+  const body = buildItemAnswerMailBody(params, t)
 
   const bodyFile = join(tmpdir(), `feishu-notify-reply-${process.pid}-${randomUUID()}.txt`)
-  await writeFile(bodyFile, bodyLines.join('\n'), { encoding: 'utf8', mode: 0o600 })
+  await writeFile(bodyFile, body, { encoding: 'utf8', mode: 0o600 })
   try {
     const stdout = await execOrca([
       'orchestration',

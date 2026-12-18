@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **Handling instructions in Feishu reply mail.** When a Needs you answer from Feishu is mailed to a bot (`Owner answered item #<n>`), the mail now follows the plugin's language setting (English or Chinese) and includes step-by-step instructions to read the item's `Version`, record the reply with `orca bot item set <n> --expected-version <Version> --status in-progress --comment ...` (or `--comment-file` for multi-line replies), and move to `in-progress` before changing to another status such as `waiting` or `done`. The agent skill (`skills/feishu-notify/SKILL.md`) documents the same steps.
+
 ## [0.4.5] - 2026-12-17
 
 ### Added

@@ -270,6 +270,19 @@ export const zh: Record<MessageKey, string> = {
   'reply.reason.noCli': '找不到 orca 命令。',
   'reply.reason.timeout': 'Orca 没有及时响应。',
 
+  'mail.itemHeader': '事项 #{n}「{title}」',
+  'mail.question': '问题：{prompt}',
+  'mail.answer': '答复：{answer}',
+  'mail.askEventId': 'askEventId：{id}',
+  'mail.intro': '这是 Owner 从飞书回复的 Needs you 事项答复，请作为本人对事项 #{n} 的回答记录并继续推进。',
+  'mail.howToHeading': '处理方法：',
+  'mail.howToStep1': '1. 先运行 `orca bot item show {n}` 获取当前 Version。',
+  'mail.howToStep2': '2. 再运行以下命令记下答复并移出 Needs you：\n   {cmd}',
+  'mail.howToStep2Multiline':
+    '2. 答复包含多行，请把「You said in Feishu: <上方答复>」通过 `--comment-file` 传入以记下答复并移出 Needs you：\n   {cmd}',
+  'mail.howToStatusNote':
+    '3. 注意：事项还有未回答问题时，不能从 Needs you 直接改成 Waiting、Done 等其他状态（会被拒绝），必须先改成 in-progress；记下之后再按需要改成 Waiting、Done 等。',
+
   'qrmsg.cancelled': '已取消扫码授权。',
   'qrmsg.initializing': '正在初始化飞书 / Lark 应用注册…',
   'qrmsg.scan': '请用飞书或 Lark 扫描二维码，创建提醒机器人应用。',
