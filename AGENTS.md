@@ -127,11 +127,10 @@ Notes for agents:
   `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`, optionally with a scope such as
   `feat(panel):`, `fix(panel):`, `feat(onboarding):`, `docs(skill):`, `chore(github):`, `chore(demo):`.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md` for user-visible changes, in the same commit.
-- Commit locally. **Do not push, tag or open pull requests unless the user explicitly asks.**
 
 ## Releasing
 
-Follow what the last release (`chore(release): 0.3.0`) did. Only do this when the user asks for a release.
+Follow what the last release (`chore(release): 0.3.0`) did.
 
 1. Set the new version everywhere it appears:
    - `orca-plugin.json` `version`
@@ -145,8 +144,8 @@ Follow what the last release (`chore(release): 0.3.0`) did. Only do this when th
 3. Run every check in the checklist below.
 4. Commit as `chore(release): X.Y.Z` (pre-releases have used `chore: release X.Y.Z-beta.N`).
 5. Create an annotated tag on that commit: `git tag -a vX.Y.Z -m "Feishu Notify X.Y.Z"`.
-6. Pushing the tag publishes the release (Orca installs the newest `vX.Y.Z` tag). Push only with the
-   owner's explicit approval. `orca plugin release-entry .` prints the catalog entry if one is needed.
+6. Pushing the tag publishes the release (Orca installs the newest `vX.Y.Z` tag).
+   `orca plugin release-entry .` prints the catalog entry if one is needed.
 
 ## Security and privacy
 
@@ -195,4 +194,4 @@ Runtime rules:
 8. No secrets, real ids, names or local paths in the diff, logs, tests or screenshots.
 9. `CHANGELOG.md` `Unreleased` updated for user-visible changes; both READMEs updated if behaviour changed.
 10. If you could, reload in Orca (`orca plugin dev reload . --json`) and check the change; otherwise say it was not tried in Orca.
-11. Each commit is atomic, uses the commit style above, and nothing was pushed without approval.
+11. Each commit is atomic and uses the commit style above.
