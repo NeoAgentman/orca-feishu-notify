@@ -11,6 +11,7 @@ export const en = {
   'settingsTab.outboxes': 'Bot access',
   'settingsTab.connection': 'Connection',
   'settingsTab.issueAria': ' (needs attention)',
+  'settings.sectionHasError': 'Has error',
   'panel.loading': 'Loading Feishu Notify...',
   'panel.workerError': 'Failed to connect to Feishu Notify worker: {error}',
   'status.connected': 'Connected',
@@ -370,6 +371,9 @@ export const en = {
   'routes.title': 'Routes to groups',
   'routes.desc': 'Agents send a reminder to a group with --to <route>. Without --to, reminders come to your direct chat. Needs you cards always stay in your direct chat. Group ids are kept only in this plugin\'s local storage.',
   'routes.refresh': 'Refresh group list',
+  'groups.refresh': 'Refresh',
+  'groups.headerHint': 'Groups this bot can send to (--to <route>).',
+  'groups.addToggle': '＋ Add group',
   'routes.openPermissions': 'Permissions ↗',
   'routes.missingScope':
     'The app cannot read its group list. In the Feishu Open Platform, open Permissions & Scopes and add im:chat:readonly. It needs no admin review and takes effect once added (if it still fails, publish a new version). Then press Refresh group list. Reminders already routed still send.',

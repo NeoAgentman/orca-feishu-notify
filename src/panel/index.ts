@@ -24,7 +24,7 @@ import {
   renderSetupGuideCard
 } from './settings'
 import { renderSetupCard, setQrDomain, syncCountdownTimer } from './setup'
-import { renderRoutesCard } from './routes'
+import { hasRouteDraftError, renderGroupsTab } from './routes'
 import { renderOutboxesCard } from './outboxes'
 import { renderGuide } from './guide'
 import {
@@ -123,7 +123,7 @@ function renderSettingsBody(s: PluginStateSnapshot): HTMLElement {
   if (tab === 'general') {
     panel.append(renderGeneralTab(s))
   } else if (tab === 'groups') {
-    panel.append(renderRoutesCard(s))
+    panel.append(renderGroupsTab(s))
   } else if (tab === 'outboxes') {
     panel.append(renderOutboxesCard(s))
   } else {
@@ -198,7 +198,9 @@ function render(): void {
     const fb = renderFeedbackBanner(P.feedback)
     if (fb) container.append(fb)
   } else {
-    const issues = computeSettingsTabIssues(P.state)
+    const issues = computeSettingsTabIssues(P.state, {
+      routeNameBad: hasRouteDraftError()
+    })
     container.append(renderSettingsSubTabs(issues), renderSettingsBody(P.state))
   }
 
