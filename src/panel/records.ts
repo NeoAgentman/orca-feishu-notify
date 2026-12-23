@@ -14,15 +14,18 @@ import {
 
 function senderTag(sender: RecordSender): HTMLElement {
   if (sender.kind === 'bot') {
-    return el('span', { class: 'sender-tag sender-bot' }, sender.name)
+    return el('span', { class: 'sender-tag sender-bot', title: sender.name }, sender.name)
   }
   if (sender.kind === 'test') {
-    return el('span', { class: 'sender-tag sender-muted' }, tx('sender.test'))
+    const label = tx('sender.test')
+    return el('span', { class: 'sender-tag sender-muted', title: label }, label)
   }
   if (sender.kind === 'shared') {
-    return el('span', { class: 'sender-tag sender-muted' }, tx('sender.sharedOutbox'))
+    const label = tx('sender.sharedOutbox')
+    return el('span', { class: 'sender-tag sender-muted', title: label }, label)
   }
-  return el('span', { class: 'sender-tag sender-unknown' }, tx('sender.unknown'))
+  const label = tx('sender.unknown')
+  return el('span', { class: 'sender-tag sender-unknown', title: label }, label)
 }
 
 let replyNormalOpen = false
@@ -130,27 +133,27 @@ function destinationBadge(item: DeliveryRecord): HTMLElement | null {
   if (item.source === 'needs-you' || item.status === 'deduped') return null
   if (item.status === 'rejected') {
     return item.route
-      ? el('span', { class: 'badge badge-danger' }, tx('dest.routeRejected', { route: item.route }))
-      : el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
+      ? el('span', { class: 'badge badge-danger dest-badge' }, tx('dest.routeRejected', { route: item.route }))
+      : el('span', { class: 'badge badge-neutral dest-badge' }, tx('dest.direct'))
   }
   if (item.fallbackDenied && item.route) {
-    return el('span', { class: 'badge badge-danger' }, tx('dest.routeNoFallback', { route: item.route }))
+    return el('span', { class: 'badge badge-danger dest-badge' }, tx('dest.routeNoFallback', { route: item.route }))
   }
   const d = deliveryDestination(item)
-  if (d.kind === 'direct') return el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
+  if (d.kind === 'direct') return el('span', { class: 'badge badge-neutral dest-badge' }, tx('dest.direct'))
   if (d.kind === 'group') {
     return el(
       'span',
-      { class: 'badge badge-accent' },
+      { class: 'badge badge-accent dest-badge' },
       tx(d.urgentDm ? 'dest.groupUrgentDm' : 'dest.group', { route: d.route, group: d.chatName })
     )
   }
-  return el('span', { class: 'badge badge-warning' }, tx('dest.fallback', { route: d.route }))
+  return el('span', { class: 'badge badge-warning dest-badge' }, tx('dest.fallback', { route: d.route }))
 }
 
 function renderDeliveryRow(item: DeliveryRecord): HTMLElement {
   const sender = deliverySender(item)
-  const title = formatDeliveryTitleForSender(item.title, sender)
+  const title = item.source === 'needs-you' ? formatDeliveryTitleForSender(item.title, sender) : item.title
   const topRow = el(
     'div',
     { class: 'row-between' },

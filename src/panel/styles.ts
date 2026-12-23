@@ -15,17 +15,20 @@ export const STYLES = `
     --fn-dot-off: #94a3b8;
   }
   html.light {
-    --fn-success-fg: #15803d;
+    --fn-success-fg: #166534;
     --fn-success-banner-fg: #166534;
-    --fn-warning-fg: #b45309;
+    --fn-warning-fg: #92400e;
     --fn-warning-banner-fg: #92400e;
-    --fn-danger-fg: #b91c1c;
+    --fn-danger-fg: #991b1b;
     --fn-danger-banner-fg: #991b1b;
     --fn-accent-fg: #1d4ed8;
     --fn-dot-danger: #dc2626;
     --fn-dot-success: #16a34a;
     --fn-dot-warning: #d97706;
     --fn-dot-off: #64748b;
+  }
+  html.light .badge-neutral {
+    color: #475569;
   }
   *, *::before, *::after { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -279,8 +282,8 @@ export const STYLES = `
     margin-top: 8px;
   }
   .sender-tag {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
+    vertical-align: middle;
     padding: 1px 7px;
     border-radius: 5px;
     font-size: 11.5px;
@@ -290,6 +293,12 @@ export const STYLES = `
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .dest-badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .sender-bot {
     background: var(--orca-accent, rgba(59, 130, 246, 0.2));

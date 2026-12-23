@@ -509,6 +509,7 @@ function renderNav(s: PluginStateSnapshot, step: OnboardingStep): HTMLElement {
     next = button(tx('guide.welcome.start'), 'primary', () => go('app'))
   } else if (step === 'done') {
     next = button(tx('guide.done.finish'), 'primary', () => {
+      P.feedback = null
       P.mainTab = 'records'
       void runAction(async () => {
         setState(await orca.plugin.request('onboarding.finish'))
@@ -521,6 +522,7 @@ function renderNav(s: PluginStateSnapshot, step: OnboardingStep): HTMLElement {
     step === 'done'
       ? null
       : button(tx('guide.skip'), 'link-btn subtle', () => {
+          P.feedback = null
           void runAction(async () => {
             setState(await orca.plugin.request('onboarding.skip'))
             P.mainTab = 'settings'
