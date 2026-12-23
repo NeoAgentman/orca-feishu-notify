@@ -78,6 +78,12 @@ export const en = {
   'conn.noBots': 'No Orca bots found.',
   'conn.needsYouError': 'Needs you watcher: {error}',
   'conn.language': 'Language',
+  'general.replyToggle': 'Reply to Needs you from Feishu',
+  'general.watchedBots': 'Watched bots',
+  'general.botsSummary': '{n} selected: {names}',
+  'general.botsNone': 'None selected',
+  'general.botsSelect': 'Select',
+  'general.botsDone': 'Done',
   'settings.outboxTitle': 'Outbox & Cleanup',
   'settings.outboxDir': 'Outbox folder',
   'settings.outboxDirHint':

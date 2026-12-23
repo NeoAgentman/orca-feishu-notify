@@ -14,10 +14,237 @@ import {
 } from '../outbox/settings-input'
 import { LANGUAGE_SETTINGS, type LanguageSetting } from '../i18n'
 import { buildTestRequestInput } from './requests'
-import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, tx, wsBadge, type Feedback } from './core'
+import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, setTabFeedback, tx, wsBadge, type Feedback } from './core'
 
 let phoneConfirmOpen = false
+let botsPickerOpen = false
 let outboxFeedback: Feedback | null = null
+
+export function renderGeneralTab(s: PluginStateSnapshot): HTMLElement {
+  const wrap = el('div', { class: 'settings-tabpanel' })
+
+  const needsYouCb = el('input', {
+    id: 'setting-needs-you',
+    type: 'checkbox',
+    'data-focus': 'general:needs-you'
+  })
+  needsYouCb.checked = s.needsYouEnabled
+  needsYouCb.disabled = P.busy
+  needsYouCb.addEventListener('change', () => {
+    const enabled = needsYouCb.checked
+    void runAction(async () => {
+      setState(await orca.plugin.request('settings.setNeedsYou', { enabled }))
+      setTabFeedback('general', { tone: 'success', text: enabled ? tx('conn.autoPushOn') : tx('conn.autoPushOff') })
+    })
+  })
+  wrap.append(
+    el(
+      'div',
+      { class: 'setting-row' },
+      el('label', { for: 'setting-needs-you', class: 'setting-row-text' }, tx('conn.autoPush')),
+      needsYouCb
+    )
+  )
+
+  const replyCb = el('input', {
+    id: 'setting-reply-enabled',
+    type: 'checkbox',
+    'data-focus': 'general:reply-enabled'
+  })
+  replyCb.checked = s.replyEnabled
+  replyCb.disabled = P.busy
+  replyCb.addEventListener('change', () => {
+    const enabled = replyCb.checked
+    void runAction(async () => {
+      setState(await orca.plugin.request('settings.setReplyEnabled', { enabled }))
+      setTabFeedback('general', { tone: 'success', text: enabled ? tx('conn.replyOn') : tx('conn.replyOff') })
+    })
+  })
+  wrap.append(
+    el(
+      'div',
+      { class: 'setting-row' },
+      el('label', { for: 'setting-reply-enabled', class: 'setting-row-text' }, tx('general.replyToggle')),
+      replyCb
+    )
+  )
+
+  // Watched bots: compact summary line, expandable picker
+  const botNames: string[] = []
+  const seenBots = new Set<string>()
+  for (const b of s.availableBots) {
+    const key = b.name.toLowerCase()
+    if (!seenBots.has(key)) {
+      seenBots.add(key)
+      botNames.push(b.name)
+    }
+  }
+  for (const name of s.selectedBots) {
+    const key = name.toLowerCase()
+    if (!seenBots.has(key)) {
+      seenBots.add(key)
+      botNames.push(name)
+    }
+  }
+
+  const summaryText =
+    s.selectedBots.length === 0
+      ? tx('general.botsNone')
+      : tx('general.botsSummary', { n: s.selectedBots.length, names: s.selectedBots.join(', ') })
+
+  const toggleBotsBtn = el(
+    'button',
+    {
+      type: 'button',
+      'aria-expanded': botsPickerOpen ? 'true' : 'false',
+      'data-focus': 'general:bots-toggle'
+    },
+    botsPickerOpen ? tx('general.botsDone') : tx('general.botsSelect')
+  )
+  toggleBotsBtn.addEventListener('click', () => {
+    botsPickerOpen = !botsPickerOpen
+    requestRender()
+  })
+
+  wrap.append(
+    el(
+      'div',
+      { class: 'setting-row' },
+      el(
+        'div',
+        { class: 'setting-row-text' },
+        el('span', {}, tx('general.watchedBots')),
+        el('span', { class: 'muted' }, summaryText)
+      ),
+      toggleBotsBtn
+    )
+  )
+
+  if (botsPickerOpen) {
+    const refreshBotsBtn = el('button', { type: 'button', 'data-focus': 'general:bots-refresh' }, tx('conn.refreshBots'))
+    refreshBotsBtn.disabled = P.busy
+    refreshBotsBtn.addEventListener('click', () => {
+      void runAction(async () => {
+        setState(await orca.plugin.request('bots.refresh'))
+      })
+    })
+    const botListEl = el('div', { class: 'row' })
+    if (botNames.length === 0) {
+      botListEl.append(el('span', { class: 'muted' }, tx('conn.noBots')))
+    } else {
+      for (const botName of botNames) {
+        const checked = s.selectedBots.some((b) => b.toLowerCase() === botName.toLowerCase())
+        const cb = el('input', { type: 'checkbox', 'data-focus': `general:bot:${botName.toLowerCase()}` })
+        cb.checked = checked
+        cb.disabled = P.busy
+        cb.addEventListener('change', () => {
+          const next = cb.checked
+            ? [...s.selectedBots.filter((b) => b.toLowerCase() !== botName.toLowerCase()), botName]
+            : s.selectedBots.filter((b) => b.toLowerCase() !== botName.toLowerCase())
+          void runAction(async () => {
+            setState(await orca.plugin.request('settings.setSelectedBots', { bots: next }))
+          })
+        })
+        botListEl.append(el('label', { class: 'switch-label' }, cb, botName))
+      }
+    }
+    wrap.append(el('div', { class: 'bot-picker-body' }, botListEl, el('div', { class: 'row' }, refreshBotsBtn)))
+  }
+
+  if (s.needsYouLastError) {
+    wrap.append(
+      el('div', { class: 'banner warning panel-feedback' }, tx('conn.needsYouError', { error: s.needsYouLastError }))
+    )
+  }
+
+  const languageSelect = el('select', {
+    id: 'setting-language',
+    'aria-label': tx('conn.language'),
+    'data-focus': 'general:language'
+  })
+  for (const option of LANGUAGE_SETTINGS) {
+    languageSelect.append(el('option', { value: option }, tx(`lang.${option}`)))
+  }
+  languageSelect.value = s.language
+  languageSelect.disabled = P.busy
+  languageSelect.addEventListener('change', () => {
+    const language = languageSelect.value as LanguageSetting
+    void runAction(async () => {
+      setState(await orca.plugin.request('settings.setLanguage', { language }))
+    })
+  })
+  wrap.append(
+    el(
+      'div',
+      { class: 'setting-row' },
+      el('label', { for: 'setting-language', class: 'setting-row-text' }, tx('conn.language')),
+      languageSelect
+    )
+  )
+
+  // Test reminders
+  const triggerTest = (level: ReminderLevel, confirmed?: boolean) => {
+    void runAction(async () => {
+      phoneConfirmOpen = false
+      const { record } = await orca.plugin.request(
+        'notify.test',
+        buildTestRequestInput(level, confirmed)
+      )
+      const levelText = tx(`level.${level}`)
+      if (record.status === 'sent') {
+        setTabFeedback('general', { tone: 'success', text: tx('test.sent', { level: levelText }) })
+      } else if (record.status === 'partial') {
+        setTabFeedback('general', { tone: 'warning', text: record.error ?? tx('test.partial', { level: levelText }) })
+      } else {
+        setTabFeedback('general', { tone: 'error', text: record.error ?? tx('test.failed', { level: levelText }) })
+      }
+      setState(await orca.plugin.request('state.get'))
+    })
+  }
+
+  const normalBtn = el('button', { type: 'button', 'data-focus': 'general:test-normal' }, tx('level.normal'))
+  normalBtn.disabled = P.busy || !s.configured
+  normalBtn.addEventListener('click', () => triggerTest('normal'))
+
+  const urgentBtn = el('button', { type: 'button', class: 'warning', 'data-focus': 'general:test-urgent' }, tx('level.urgent'))
+  urgentBtn.disabled = P.busy || !s.configured
+  urgentBtn.addEventListener('click', () => triggerTest('urgent'))
+
+  const phoneBtn = el('button', { type: 'button', class: 'danger', 'data-focus': 'general:test-phone' }, tx('level.phone'))
+  phoneBtn.disabled = P.busy || !s.configured
+  phoneBtn.addEventListener('click', () => {
+    phoneConfirmOpen = true
+    requestRender()
+  })
+
+  wrap.append(
+    el('h3', { class: 'section-heading' }, tx('test.title')),
+    el('div', { class: 'row' }, normalBtn, urgentBtn, phoneBtn)
+  )
+
+  if (phoneConfirmOpen) {
+    const confirmBtn = el('button', { type: 'button', class: 'danger', 'data-focus': 'general:test-phone-confirm' }, tx('test.confirmPhone'))
+    confirmBtn.disabled = P.busy
+    confirmBtn.addEventListener('click', () => triggerTest('phone', true))
+
+    const cancelConfirmBtn = el('button', { type: 'button', 'data-focus': 'general:test-phone-cancel' }, tx('common.cancel'))
+    cancelConfirmBtn.addEventListener('click', () => {
+      phoneConfirmOpen = false
+      requestRender()
+    })
+
+    wrap.append(
+      el(
+        'div',
+        { class: 'confirm-box' },
+        el('div', {}, tx('test.phoneWarning')),
+        el('div', { class: 'row' }, confirmBtn, cancelConfirmBtn)
+      )
+    )
+  }
+
+  return wrap
+}
 
 export function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
   const connBadge = s.configured

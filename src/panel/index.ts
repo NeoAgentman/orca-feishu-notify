@@ -19,10 +19,9 @@ import {
 } from './core'
 import { renderCompactStatusStrip, renderHistoryCard, renderReplyHistoryCard } from './records'
 import {
-  renderConnectionDetailsCard,
+  renderGeneralTab,
   renderOutboxSettingsCard,
-  renderSetupGuideCard,
-  renderTestCard
+  renderSetupGuideCard
 } from './settings'
 import { renderSetupCard, setQrDomain, syncCountdownTimer } from './setup'
 import { renderRoutesCard } from './routes'
@@ -122,7 +121,7 @@ function renderSettingsBody(s: PluginStateSnapshot): HTMLElement {
   })
 
   if (tab === 'general') {
-    panel.append(renderConnectionDetailsCard(s), renderTestCard(s))
+    panel.append(renderGeneralTab(s))
   } else if (tab === 'groups') {
     panel.append(renderRoutesCard(s))
   } else if (tab === 'outboxes') {
