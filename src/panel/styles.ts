@@ -294,12 +294,6 @@ export const STYLES = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .dest-badge {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-  }
   .sender-bot {
     background: var(--orca-accent, rgba(59, 130, 246, 0.2));
     color: var(--orca-accent-foreground, var(--orca-foreground, #ffffff));
@@ -374,6 +368,13 @@ export const STYLES = `
   .badge-danger  { background: rgba(239, 68, 68, 0.16); color: var(--fn-danger-fg); border-color: rgba(239, 68, 68, 0.35); }
   .badge-neutral { background: var(--orca-muted, rgba(148, 163, 184, 0.14)); color: var(--orca-muted-foreground, #9ca3af); }
   .badge-accent  { background: rgba(59, 130, 246, 0.16); color: var(--fn-accent-fg); border-color: rgba(59, 130, 246, 0.35); }
+  .badge.dest-badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    border-radius: 8px;
+  }
 
   .kv-grid {
     display: grid;

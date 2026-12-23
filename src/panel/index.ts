@@ -188,7 +188,12 @@ function captureFocus(): () => void {
       return
     }
     if ((next as HTMLButtonElement | HTMLInputElement).disabled) {
-      // Keep deferredFocus until the action finishes and re-enables the control.
+      if (!P.busy) {
+        deferredFocus = null
+        if (P.mainTab === 'settings') {
+          document.getElementById(`settings-tab-${P.settingsTab}`)?.focus({ preventScroll: true })
+        }
+      }
       return
     }
     next.focus({ preventScroll: true })
