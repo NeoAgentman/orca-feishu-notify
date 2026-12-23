@@ -417,7 +417,6 @@ export const en = {
   'outbox.reject.categoryNotAllowed': 'Rejected: outbox "{outbox}" is not allowed to send direct messages of category "{category}".',
   'outbox.reject.routeNotAllowed': 'Rejected: outbox "{outbox}" is not allowed to send to route "{route}".',
   'outbox.reject.fallbackDenied': 'Route "{route}" failed ({reason}); direct-chat fallback is not allowed for this outbox.',
-  'outbox.reject.targetChanged': 'Rejected: outbox configuration changed or was disabled during scanning.',
   'outbox.reject.urgentDmDenied': 'Urgent buzz via direct message is not allowed for this outbox.',
   'outbox.downgradedNotice': 'Downgraded from {from} to {to} by outbox policy.',
   'outboxes.err.id': 'Outbox id uses lower-case letters, digits and hyphens (for example bot-a), up to 32 characters.',

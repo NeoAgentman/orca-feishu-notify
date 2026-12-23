@@ -377,4 +377,21 @@ describe('outbox scanner and CLI helper', () => {
     const bad = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: 'promo' })
     assert.ok(!bad.ok && /category/.test(bad.error))
   })
+
+  test('leaves files untouched and stops when dispatch returns null', async () => {
+    const dir = await makeTempDir()
+    await writeFile(join(dir, '01-stay.json'), JSON.stringify({ level: 'normal', title: 'Stay', body: 'x' }), 'utf8')
+    await writeFile(join(dir, '02-also.json'), JSON.stringify({ level: 'normal', title: 'Also', body: 'x' }), 'utf8')
+    let calls = 0
+    const res = await scanOutboxOnce({
+      outboxDir: dir,
+      dispatch: async () => {
+        calls++
+        return null
+      }
+    })
+    assert.deepEqual(res, { processed: 0, pending: 0 })
+    assert.equal(calls, 1)
+    assert.deepEqual((await readdir(dir)).sort(), ['01-stay.json', '02-also.json'])
+  })
 })

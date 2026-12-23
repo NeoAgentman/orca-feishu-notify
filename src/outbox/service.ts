@@ -353,22 +353,7 @@ export class OutboxService {
         const fresh = await readActiveOutbox()
         if (!fresh.valid) {
           invalidated = true
-          // Mark rejected only after checking: better to throw? Returning failed would archive it.
-          // Falling back to previous outbox would risk stale permission. Deny without sending!
-          const error = ctx.t()('outbox.reject.targetChanged')
-          const record = {
-            id: `${ctx.nowFn()}-stopped`,
-            timestamp: ctx.nowFn(),
-            level: payload.level,
-            title: payload.title,
-            source: 'outbox' as const,
-            status: 'rejected' as const,
-            error,
-            ...(currentOutbox ? { outboxId: currentOutbox.id, outboxLabel: currentOutbox.label || currentOutbox.id } : {})
-          }
-          await this.deliveries.appendRecord(record)
-          await ctx.broadcast()
-          return record
+          return null
         }
         currentOutbox = fresh.outbox
         return this.deliveries.dispatchReminder(payload, 'outbox', fresh.outbox)

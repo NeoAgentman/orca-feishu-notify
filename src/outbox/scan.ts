@@ -173,7 +173,7 @@ async function moveFileSafely(
 
 export interface OutboxScanOptions {
   outboxDir: string
-  dispatch: (payload: ReminderPayload, filename: string) => Promise<DeliveryRecord>
+  dispatch: (payload: ReminderPayload, filename: string) => Promise<DeliveryRecord | null>
   onInvalidFile?: (filename: string, error: string) => Promise<void> | void
   nowFn?: () => number
   log?: (message: string) => void
@@ -322,6 +322,10 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
     }
 
     const record = await options.dispatch(validation.payload, filename)
+    if (record === null) {
+      // Target stopped or changed before dispatch; leave this file and the rest untouched.
+      break
+    }
     const delivered = record.status === 'sent' || record.status === 'deduped'
     dispatched.set(filename, delivered ? 'sent' : 'failed')
     let movedPath: string

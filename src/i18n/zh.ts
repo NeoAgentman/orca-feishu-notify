@@ -204,7 +204,6 @@ export const zh: Record<MessageKey, string> = {
   'outbox.reject.categoryNotAllowed': '已拒绝：发件箱「{outbox}」不允许发送类别为「{category}」的私信。',
   'outbox.reject.routeNotAllowed': '已拒绝：发件箱「{outbox}」不允许发往路由「{route}」。',
   'outbox.reject.fallbackDenied': '路由「{route}」发送失败（{reason}）；该发件箱不允许退回私信。',
-  'outbox.reject.targetChanged': '已拒绝：扫描期间该发件箱配置已变更或被停用。',
   'outbox.reject.urgentDmDenied': '该发件箱不允许通过私信加急。',
   'outbox.downgradedNotice': '按发件箱权限已从{from}降级为{to}。',
   'outboxes.err.id': '发件箱 ID 只能用小写字母、数字和连字符（例如 bot-a），最长 32 个字符。',
