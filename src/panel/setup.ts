@@ -38,7 +38,7 @@ export function syncCountdownTimer(): void {
 export function renderQrTab(qr: QrSessionState): HTMLElement {
   const wrap = el('div', { class: 'field' })
 
-  const domainSelect = el('select', { 'aria-label': tx('qr.domainAria') })
+  const domainSelect = el('select', { 'aria-label': tx('qr.domainAria'), 'data-focus': 'qr:domain' })
   domainSelect.append(
     el('option', { value: 'feishu' }, tx('qr.optFeishu')),
     el('option', { value: 'lark' }, tx('qr.optLark'))
@@ -50,7 +50,7 @@ export function renderQrTab(qr: QrSessionState): HTMLElement {
 
   const isPolling = qr.phase === 'starting' || qr.phase === 'ready' || qr.phase === 'domain_switched'
 
-  const startBtn = el('button', { class: 'primary' }, isPolling ? tx('qr.regenerate') : tx('qr.generate'))
+  const startBtn = el('button', { type: 'button', class: 'primary', 'data-focus': 'qr:start' }, isPolling ? tx('qr.regenerate') : tx('qr.generate'))
   startBtn.disabled = P.busy
   startBtn.addEventListener('click', () => {
     void runAction(async () => {
@@ -61,7 +61,7 @@ export function renderQrTab(qr: QrSessionState): HTMLElement {
     })
   })
 
-  const cancelBtn = el('button', {}, tx('common.cancel'))
+  const cancelBtn = el('button', { type: 'button', 'data-focus': 'qr:cancel' }, tx('common.cancel'))
   cancelBtn.disabled = P.busy || !isPolling
   cancelBtn.addEventListener('click', () => {
     void runAction(async () => {
@@ -122,7 +122,7 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
     manualDraft.initializedFromState = true
   }
 
-  const domainSelect = el('select', { 'aria-label': tx('manual.domain') })
+  const domainSelect = el('select', { 'aria-label': tx('manual.domain'), 'data-focus': 'manual:domain' })
   domainSelect.append(
     el('option', { value: 'feishu' }, tx('manual.optFeishu')),
     el('option', { value: 'lark' }, tx('manual.optLark'))

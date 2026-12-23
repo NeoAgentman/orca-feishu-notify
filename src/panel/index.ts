@@ -32,6 +32,13 @@ import {
 
 let tabInitialized = false
 let pendingFocusSelector: string | null = null
+type SavedFocus = {
+  kind: 'draft' | 'focus'
+  key: string
+  selectionStart: number | null
+  selectionEnd: number | null
+}
+let deferredFocus: SavedFocus | null = null
 
 function renderMainTabs(): HTMLElement {
   const recordsBtn = el(
@@ -130,40 +137,71 @@ function renderSettingsBody(s: PluginStateSnapshot): HTMLElement {
   return panel
 }
 
-/** Re-rendering replaces the DOM; keep focus and caret position across updates. */
-function captureFocus(): (() => void) | null {
+function readActiveFocus(): SavedFocus | null {
   const active = document.activeElement
   if (!(active instanceof HTMLElement)) return null
-
   const draftKey = active.getAttribute('data-draft')
   if (draftKey && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
-    const { selectionStart, selectionEnd } = active
-    return () => {
-      const next = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-        `[data-draft="${CSS.escape(draftKey)}"]`
-      )
-      if (!next || next.disabled) return
-      next.focus()
-      if (selectionStart !== null && selectionEnd !== null) {
-        try {
-          next.setSelectionRange(selectionStart, selectionEnd)
-        } catch {
-          // Some input types do not support selection ranges.
-        }
-      }
+    return {
+      kind: 'draft',
+      key: draftKey,
+      selectionStart: active.selectionStart,
+      selectionEnd: active.selectionEnd
     }
   }
-
   const focusKey = active.getAttribute('data-focus')
   if (focusKey) {
-    return () => {
-      const next = document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)
-      if (!next || (next as HTMLButtonElement).disabled) return
-      next.focus()
-    }
+    return { kind: 'focus', key: focusKey, selectionStart: null, selectionEnd: null }
   }
-
   return null
+}
+
+/** Re-rendering replaces the DOM; keep focus and caret position across updates and busy states. */
+function captureFocus(): () => void {
+  const active = document.activeElement
+  const current = readActiveFocus()
+  if (current) {
+    deferredFocus = current
+  } else if (active && active !== document.body && active !== document.documentElement) {
+    // The person moved focus elsewhere; drop any deferred target.
+    deferredFocus = null
+  }
+  const target = deferredFocus
+  return () => {
+    if (!target) return
+    const selector =
+      target.kind === 'draft'
+        ? `[data-draft="${CSS.escape(target.key)}"]`
+        : `[data-focus="${CSS.escape(target.key)}"]`
+    const next = document.querySelector<HTMLElement>(selector)
+    if (!next) {
+      if (!P.busy) {
+        deferredFocus = null
+        if (P.mainTab === 'settings') {
+          document.getElementById(`settings-tab-${P.settingsTab}`)?.focus({ preventScroll: true })
+        }
+      }
+      return
+    }
+    if ((next as HTMLButtonElement | HTMLInputElement).disabled) {
+      // Keep deferredFocus until the action finishes and re-enables the control.
+      return
+    }
+    next.focus({ preventScroll: true })
+    if (
+      target.kind === 'draft' &&
+      (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) &&
+      target.selectionStart !== null &&
+      target.selectionEnd !== null
+    ) {
+      try {
+        next.setSelectionRange(target.selectionStart, target.selectionEnd)
+      } catch {
+        // Some input types do not support selection ranges.
+      }
+    }
+    deferredFocus = null
+  }
 }
 
 function render(): void {
@@ -179,7 +217,7 @@ function render(): void {
 
   if (P.state.onboarding.record.status === 'active') {
     root.append(el('div', { class: 'container' }, renderGuide(P.state)))
-    restoreFocus?.()
+    restoreFocus()
     syncCountdownTimer()
     return
   }
@@ -207,9 +245,10 @@ function render(): void {
   if (pendingFocusSelector) {
     const target = document.querySelector<HTMLElement>(pendingFocusSelector)
     pendingFocusSelector = null
-    target?.focus()
+    deferredFocus = null
+    target?.focus({ preventScroll: true })
   } else {
-    restoreFocus?.()
+    restoreFocus()
   }
   syncCountdownTimer()
 }
