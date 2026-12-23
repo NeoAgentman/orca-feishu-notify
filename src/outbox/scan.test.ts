@@ -178,6 +178,20 @@ describe('outbox scanner and CLI helper', () => {
     await assert.rejects(() => run('--format', 'html'), /Invalid --format "html"/)
   })
 
+  test('bin/notify.ts --category writes valid categories and rejects invalid ones', async () => {
+    const dir = await makeTempDir()
+    const cliPath = resolve('bin/notify.ts')
+    const run = async (...extra: string[]) => {
+      const { stdout } = await execFileAsync(process.execPath, [cliPath, '--title', 'T', '--body', 'B', '--outbox', dir, ...extra])
+      return JSON.parse(await readFile(stdout.trim(), 'utf8')) as Record<string, string>
+    }
+    assert.equal((await run('--category', 'fault')).category, 'fault')
+    assert.equal((await run('--category', 'notice')).category, 'notice')
+    assert.equal((await run('--category', 'general')).category, 'general')
+    assert.equal((await run()).category, undefined)
+    await assert.rejects(() => run('--category', 'spam'), /Invalid --category "spam"/)
+  })
+
   test('bin/notify.ts refuses a message over the 30 KB limit and writes nothing', async () => {
     const dir = await makeTempDir()
     const cliPath = resolve('bin/notify.ts')

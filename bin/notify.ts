@@ -8,6 +8,7 @@ import { join } from 'node:path'
 
 type ReminderLevel = 'normal' | 'urgent' | 'phone'
 type ReminderFormat = 'card' | 'post'
+type ReminderCategory = 'fault' | 'notice' | 'general'
 
 interface CliArgs {
   level: ReminderLevel
@@ -18,6 +19,7 @@ interface CliArgs {
   from?: string
   to?: string
   format: ReminderFormat
+  category?: ReminderCategory
   outbox: string
   help: boolean
   listRoutes: boolean
@@ -29,6 +31,7 @@ const DEFAULT_OUTBOX = '~/.feishu-notify/outbox'
 const ROUTE_INDEX_FILE = '.routes.json'
 const VALID_LEVELS = new Set<string>(['normal', 'urgent', 'phone'])
 const VALID_FORMATS = new Set<string>(['card', 'post'])
+const VALID_CATEGORIES = new Set<string>(['fault', 'notice', 'general'])
 // Feishu's request body limit for card and rich text messages ("卡片消息、富文本消息请求体最大不能超过
 // 30 KB", https://open.feishu.cn/document/server-docs/im-v1/message/create). Same value as
 // MAX_MESSAGE_BYTES in src/feishu/client.ts, which checks the exact message before sending.
@@ -59,6 +62,9 @@ Options:
   --url <https://...>            Optional action link button URL
   --dedupe-key <key>             Optional 24-hour deduplication key
   --from <name>                  Optional sender name displayed on the card
+  --category <fault|notice|general>
+                                 Optional sender-declared message category (used with per-outbox
+                                 direct-message policies; not authentication)
   --format <card|post>           Message format (default: card). post sends a Feishu rich text
                                  message that reads like a normal chat message: the title, the
                                  --body Markdown, then the link and sender as closing lines
@@ -82,6 +88,7 @@ function parseArgs(argv: string[]): CliArgs {
   let from: string | undefined
   let to: string | undefined
   let format: ReminderFormat = 'card'
+  let category: ReminderCategory | undefined
   let outbox = process.env.FEISHU_NOTIFY_OUTBOX || DEFAULT_OUTBOX
   let help = false
   let listRoutes = false
@@ -138,6 +145,12 @@ function parseArgs(argv: string[]): CliArgs {
       }
       format = next as ReminderFormat
       i++
+    } else if (arg === '--category') {
+      if (!next || !VALID_CATEGORIES.has(next)) {
+        throw new Error(`Invalid --category "${next ?? ''}". Expected fault, notice, or general.`)
+      }
+      category = next as ReminderCategory
+      i++
     } else if (arg === '--outbox') {
       if (next === undefined) throw new Error('Missing value for --outbox')
       outbox = next
@@ -147,7 +160,7 @@ function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { level, title, body, url, dedupeKey, from, to, format, outbox, help, listRoutes, json }
+  return { level, title, body, url, dedupeKey, from, to, format, category, outbox, help, listRoutes, json }
 }
 
 /**
@@ -269,6 +282,7 @@ async function main(): Promise<void> {
   if (args.from?.trim()) payload.from = args.from.trim()
   if (to) payload.to = to
   if (args.format === 'post') payload.format = 'post'
+  if (args.category) payload.category = args.category
 
   // Never cut a message short: refuse it, so the caller can shorten or split it.
   const bytes = estimateRequestBytes(payload)
