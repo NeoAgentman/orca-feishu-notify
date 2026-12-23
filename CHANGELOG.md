@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Per-sender outboxes and permissions.** You can now add separate outbox folders in **Settings → Outboxes & Permissions**. The plugin identifies each sender by which folder the reminder file came from (never by the `from` field in JSON), enforces per-outbox direct-message policy (`none`, `categories`, or `all`), allowed group routes, and a max level. Disallowed messages are marked `rejected` and moved to `failed/` without falling back to direct chat. Levels above `maxLevel` are downgraded and sent with a note instead of dropped. The optional `--category fault|notice|general` CLI flag / JSON field is sender-declared to prevent accidental sends, not cryptographic authentication. The legacy shared outbox remains enabled by default and can be turned off after migration.
+
 ## [0.4.7] - 2026-12-18
 
 ### Changed

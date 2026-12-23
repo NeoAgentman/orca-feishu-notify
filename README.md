@@ -166,6 +166,18 @@ The setup guide has an optional **Groups** step that walks through the same step
 - **Needs you cards are never sent to groups.**
 - Group ids are kept only in the plugin's local storage, and logs name the route, never the group id.
 
+### Per-sender outboxes & permissions
+
+By default, the plugin watches one shared outbox (`~/.feishu-notify/outbox`) with no restrictions. To limit what each script or agent can send, open **Settings → Outboxes & Permissions** and add a separate folder per sender:
+
+- **Identity by folder.** The plugin attributes each message to the configured outbox folder it came from, never to the `from` field in the JSON. On the card, the trusted outbox label is shown first.
+- **Direct messages.** Choose **Blocked**, **Selected categories only** (`fault`, `notice`, `general`), or **All (including uncategorized)**. In category mode, pass `--category <fault|notice|general>` (or `"category"` in JSON); missing, invalid or unticked categories are rejected.
+- **Group routes.** Tick the route names this outbox may use. Disallowed routes are rejected and moved to `failed/` — they never fall back to your direct chat. If an allowed route fails to send, it only falls back to direct chat when direct messages are also allowed for that message.
+- **Max level.** Choose `normal`, `urgent` or `phone`. A message above the limit is downgraded to `maxLevel` and sent with a note rather than dropped.
+- **Legacy shared outbox.** Stays on by default so existing callers keep working. Turn it off once all senders use their own folders.
+
+Note that `category` is declared by the sender to prevent accidental sends, not cryptographic authentication, and processes under the same OS user account share filesystem access.
+
 ### Needs you
 
 With **Auto-push Needs you** on, the plugin checks the selected bots every 30 seconds by default and sends a card each time an item enters Needs you or the bot asks a new question. As in Orca, only the bot's latest open question is shown, as a row of option buttons with the recommended option highlighted. A Needs you with only a comment shows that comment and no buttons. To answer in your own words, **quote the card** in Feishu and type your reply.
@@ -259,7 +271,7 @@ flowchart LR
 
 - The App ID and App Secret are stored **only in Orca's encrypted secret storage**. The panel never shows the App Secret.
 - **Only your `open_id`** can answer. Clicks and messages from anyone else are ignored. Button payloads carry identifiers only, never answer text.
-- **Message bodies are not logged.** Logs record reminder titles, bot names, route names, outbox file names, the folders it copies the CLI into, the skill files it updates, and delivery status, never message bodies, reply text or secrets.
+- **Message bodies are not logged.** Logs record reminder titles, bot names, outbox ids, route names, outbox file names, the folders it copies the CLI into, the skill files it updates, level downgrades, and delivery status, never message bodies, reply text or secrets.
 - Local plugin storage keeps the last 20 deliveries (titles and status) and the last 10 replies, including the answer text you sent. Nothing is sent anywhere except the Feishu or Lark Open Platform. There is no telemetry.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
@@ -289,6 +301,7 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 - **One-click skill install** relies on Orca's bot home layout (`~/.orca/bots/<bot>/bot.json`). If a bot's home cannot be found, the guide shows manual steps instead.
 - The panel shows the last 20 deliveries and the last 10 replies.
 - Needs you is polled (every 30 seconds by default), not pushed by Orca.
+- Per-sender outbox `category` values are sender-declared to prevent accidental sends, and same-OS-account processes cannot be strictly isolated by folder permissions alone.
 
 ## Roadmap
 
