@@ -250,6 +250,7 @@ export const zh: Record<MessageKey, string> = {
   'outboxes.err.dirNested': '该目录不能与发件箱「{other}」相互嵌套。',
   'outboxes.err.deleteCollidesLegacy': '无法删除：旧的「发件箱目录」正指向这个目录（或与其嵌套）。请先改掉旧目录再删。',
   'outboxes.legacyName': '旧的共享发件箱',
+  'outboxes.legacyTitle': '旧的共享发件箱',
   'outboxes.err.tooMany': '最多支持 {n} 个独立发件箱。',
   'outboxes.title': '独立发件箱与权限',
   'outboxes.desc': '给每个发送方单独配一个发件箱目录；插件只按目录认发送方，不信 JSON 里的 from。没勾的去向会拒收并移到 failed/，不会退回私信。category 由发送方自填，仅防误发，并非强身份校验。',

@@ -376,7 +376,7 @@ export function renderOutboxesTab(s: PluginStateSnapshot): HTMLElement {
     el(
       'summary',
       { 'data-focus': 'outboxes:legacy-details' },
-      el('span', { class: 'summary-line' }, tx('outboxes.legacyName')),
+      el('span', { class: 'summary-line' }, tx('outboxes.legacyTitle')),
       el('span', { class: 'summary-sub' }, s.legacyOutboxEnabled ? tx('outboxes.legacyStatusOn') : tx('outboxes.legacyStatusOff'))
     ),
     el(

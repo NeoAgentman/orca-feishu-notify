@@ -463,6 +463,7 @@ export const en = {
   'outboxes.err.dirNested': 'This folder cannot be inside or contain outbox "{other}".',
   'outboxes.err.deleteCollidesLegacy': 'Cannot delete: the legacy Outbox folder points to this same directory (or inside it). Change Outbox folder first.',
   'outboxes.legacyName': 'legacy shared outbox',
+  'outboxes.legacyTitle': 'Legacy shared outbox',
   'outboxes.err.tooMany': 'At most {n} outboxes are supported.',
   'outboxes.title': 'Outboxes & Permissions',
   'outboxes.desc': 'Give each sender its own outbox folder. The plugin identifies senders by folder (never by "from" in JSON). Disallowed messages move to failed/ without falling back to direct chat. Message categories are sender-declared to prevent accidental sends, not cryptographic proof.',
