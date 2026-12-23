@@ -198,7 +198,7 @@ export const en = {
   'guide.routes.s2': 'Press Refresh group list below. If it says a permission is missing, add im:chat:readonly first (see the Checks step).',
   'guide.routes.s3': 'Type a route name (for example ci or steam), pick the group and press Add route.',
   'guide.routes.s4': 'Press Send test next to the route and check the group in Feishu.',
-  'guide.routes.optional': 'No groups yet? Skip this step with Next; you can add routes later in Settings → Routes to groups.',
+  'guide.routes.optional': 'No groups yet? Skip this step with Next; you can add routes later in Settings → Groups.',
   'guide.done.routes': 'Routes',
   'guide.done.routesNone': 'None (all reminders come to you directly)',
   'guide.step.done': 'Done',
@@ -256,7 +256,7 @@ export const en = {
   'guide.checks.openEvents': 'Events & callbacks ↗',
   'guide.checks.openVersions': 'Versions ↗',
   'guide.checks.manualDone': 'Done',
-  'guide.checks.continueHint': 'You can continue now and come back later from Settings → Setup guide.',
+  'guide.checks.continueHint': 'You can continue now and come back later from Settings → Connection → Setup guide.',
   'check.state.ok': 'OK',
   'check.state.confirmed': 'Confirmed',
   'check.state.todo': 'Not yet',
@@ -309,7 +309,7 @@ export const en = {
   'guide.test.trouble2': 'Make sure the published version\'s availability includes you.',
   'guide.test.trouble3': 'Check the recipient open_id in Settings belongs to you in this app (open_ids differ per app).',
   'guide.test.trouble4': 'See Records for the error message, then go Back to the checks.',
-  'guide.test.moreTests': 'Urgent and phone tests are in Settings → Test reminders.',
+  'guide.test.moreTests': 'Urgent and phone tests are in Settings → General → Test reminders.',
   'guide.testBody':
     'If you can read this, Feishu Notify can reach you. Go back to Orca and tap **I got it** in the setup guide.',
 

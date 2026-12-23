@@ -68,7 +68,7 @@ The first time you open the panel, a setup guide walks you through eight steps. 
 |---|---|---|
 | ![](docs/images/guide-5-test-en.png) | ![](docs/images/guide-6-skill-en.png) | ![](docs/images/guide-7-done-en.png) |
 
-The QR code in these screenshots is a placeholder. You can skip the guide at any time and run it again later from **Settings → Run setup guide again**. Installs that are already configured never see it automatically.
+The QR code in these screenshots is a placeholder. You can skip the guide at any time and run it again later from **Settings → Connection → Setup guide**. Installs that are already configured never see it automatically.
 
 ## Usage
 
@@ -158,7 +158,7 @@ A route is a short name, such as `steam` or `ci-2`, for one Feishu group the bot
 
 1. In Feishu, add the bot to the group (group settings → **Bots** → add the app).
 2. The app needs the `im:chat:readonly` permission to list its groups. Apps created by QR code since 0.4.0 have it. For an older app, add it in the Open Platform (**Permissions & Scopes**); it needs no admin review and takes effect once added (if it still fails, publish a new version). Until then the Routes card shows a hint instead of the group list.
-3. In the panel, open **Settings → Routes to groups**, press **Refresh group list**, type a route name, pick the group and press **Add route**. **Send test** posts a test reminder through the route.
+3. In the panel, open **Settings → Groups**, press **Refresh**, expand **＋ Add group**, type a route name, pick the group and press **Add route**. **Send test** posts a test reminder through the route.
 4. Send: `node bin/notify.ts --to steam --title "Build finished" --body "..."`. `node bin/notify.ts --list-routes` shows which routes exist.
 
 The setup guide has an optional **Groups** step that walks through the same steps. The agent skill only uses routes listed in your `rules.md`, and asks you before suggesting a new group.
@@ -170,7 +170,7 @@ The setup guide has an optional **Groups** step that walks through the same step
 
 ### Per-sender outboxes & permissions
 
-By default, the plugin watches one shared outbox (`~/.feishu-notify/outbox`) with no restrictions. To limit what each script or agent can send, open **Settings → Outboxes & Permissions** and add a separate folder per sender:
+By default, the plugin watches one shared outbox (`~/.feishu-notify/outbox`) with no restrictions. To limit what each script or agent can send, open **Settings → Bot access**, expand **＋ Add bot**, and add a separate folder per sender:
 
 - **Identity by folder.** The plugin attributes each message to the configured outbox folder it came from, never to the `from` field in the JSON. On the card, the trusted outbox label is shown first.
 - **Direct messages.** Choose **Blocked**, **Selected categories only** (`fault`, `notice`, `general`), or **All (including uncategorized)**. In category mode, pass `--category <fault|notice|general>` (or `"category"` in JSON); missing, invalid or unticked categories are rejected.
@@ -225,10 +225,10 @@ These are set only in the panel:
 
 | Item | Where |
 |---|---|
-| App ID, App Secret | Guide step 2 or Settings → App Setup. Stored in Orca's encrypted storage |
+| App ID, App Secret | Guide step 2 or Settings → Connection → App details. Stored in Orca's encrypted storage |
 | Region (Feishu or Lark) and recipient `open_id` | Captured by the QR flow, or entered in Manual Setup |
-| Watched bots | Settings → Watched Bots (from `orca bot list`) |
-| Routes (route name → group) | Settings → Routes to groups. Stored locally (`feishu.routes`) |
+| Watched bots | Settings → General → Watched bots (from `orca bot list`) |
+| Routes (route name → group) | Settings → Groups. Stored locally (`feishu.routes`) |
 
 ### Feishu app permissions
 

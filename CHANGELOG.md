@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **Four-tab Settings layout.** Reorganized Settings from seven stacked cards into four keyboard-accessible tabs (**General**, **Groups**, **Bot access**, **Connection**). Secondary forms (add group, add bot, legacy shared outbox, app details, outbox & cleanup) collapse by default; Bot access uses a single-open accordion with summary lines; problem tabs show a red dot with screen-reader text (features turned off by choice are not flagged). Remembers the last active tab and preserves open sections, drafts and focus across refreshes. Action feedback appears on the tab where the action ran. Disconnected installs open directly to Connection with App details expanded.
+- **Records show attention items first.** Both **Needs you Replies** and **Recent Deliveries** keep failed, partial, rejected and fallback entries visible and fold normal entries (sent, downgraded-but-delivered, deduped, replied, duplicate) into a single expandable row, preserving manual expansion across refreshes. Storage limits are unchanged.
+- **Sender label on every record.** Each delivery and reply row leads with its sender (**Test**, **Shared outbox**, the trusted per-sender outbox label, or the bot name for Needs you deliveries and replies). Needs you records and replies now store an optional `botName` field; shared outbox records store `legacyOutbox: true`. Older records without source metadata display **Source not recorded** without guessing or backfilling. Leading duplicate bot prefixes in Needs you titles are stripped on display.
+
 ## [0.4.8] - 2026-12-23
 
 ### Added
