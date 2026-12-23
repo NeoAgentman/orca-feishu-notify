@@ -131,14 +131,15 @@ export class DeliveryService {
       ...(downgradedFrom ? { downgradedFrom } : {})
     }
 
+    const dedupeStoreKey = outbox ? STORAGE_KEYS.outboxDedupe : STORAGE_KEYS.dedupe
     const storageDedupeKey = effectivePayload.dedupeKey
       ? outbox
-        ? `outbox:${outbox.id}:${effectivePayload.dedupeKey}`
+        ? `${outbox.id}:${effectivePayload.dedupeKey}`
         : effectivePayload.dedupeKey
       : undefined
 
     if (storageDedupeKey) {
-      const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
+      const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(dedupeStoreKey))
       if (isDeduped(dedupeMap, storageDedupeKey, now)) {
         return this.finish({ ...base, status: 'deduped', error: t('worker.deduped') })
       }
@@ -163,8 +164,8 @@ export class DeliveryService {
 
     if (storageDedupeKey && (result.status === 'sent' || result.status === 'partial')) {
       await this.withStoreLock(async () => {
-        const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
-        await ctx.orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, storageDedupeKey, now))
+        const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(dedupeStoreKey))
+        await ctx.orca.storage.set(dedupeStoreKey, markDeduped(dedupeMap, storageDedupeKey, now))
       })
     }
 

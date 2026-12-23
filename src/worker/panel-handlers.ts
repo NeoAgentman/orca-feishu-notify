@@ -4,7 +4,7 @@ import type { QrAuthManager } from '../feishu/qr-auth'
 import { normalizeLanguageSetting } from '../i18n'
 import type { NeedsYouPoller } from '../needs-you/poller'
 import type { OnboardingService } from '../onboarding/service'
-import { canonicalDirKey } from '../outbox/dir-key'
+import { canonicalDirKey, isSameOrNestedDir } from '../outbox/dir-key'
 import type { OutboxService } from '../outbox/service'
 import type {
   FeishuDomain,
@@ -210,20 +210,31 @@ export function registerPanelHandlers(s: WorkerServices): void {
       ctx.readSettings(),
       orca.storage.get(STORAGE_KEYS.outboxes)
     ])
-    if (targetKey === (await canonicalDirKey(outboxDir))) throw new Error(t('outboxes.err.dirSameAsLegacy'))
-
     const outboxes = parseOutboxes(rawOutboxes)
-    if (!outboxes.some((o) => o.id === id) && outboxes.length >= MAX_OUTBOXES) {
+    const existing = outboxes.find((o) => o.id === id)
+    if (!existing && outboxes.length >= MAX_OUTBOXES) {
       throw new Error(t('outboxes.err.tooMany', { n: MAX_OUTBOXES }))
     }
-    let dup: OutboxConfig | undefined
-    for (const o of outboxes) {
-      if (o.id !== id && (await canonicalDirKey(o.dir)) === targetKey) {
-        dup = o
-        break
+
+    const legacyKey = await canonicalDirKey(outboxDir)
+    const sameDirAsExisting = existing ? (await canonicalDirKey(existing.dir)) === targetKey : false
+    // Allow updating permissions / disabling an existing outbox even if legacy outboxDir collides with it.
+    if (!sameDirAsExisting) {
+      if (targetKey === legacyKey) throw new Error(t('outboxes.err.dirSameAsLegacy'))
+      if (isSameOrNestedDir(legacyKey, targetKey)) {
+        throw new Error(t('outboxes.err.dirNested', { other: t('outboxes.legacyName') }))
+      }
+      for (const o of outboxes) {
+        if (o.id === id) continue
+        const otherKey = await canonicalDirKey(o.dir)
+        if (otherKey === targetKey) {
+          throw new Error(t('outboxes.err.dirDuplicate', { other: o.label || o.id }))
+        }
+        if (isSameOrNestedDir(otherKey, targetKey)) {
+          throw new Error(t('outboxes.err.dirNested', { other: o.label || o.id }))
+        }
       }
     }
-    if (dup) throw new Error(t('outboxes.err.dirDuplicate', { other: dup.label || dup.id }))
 
     const label = trimmed(input?.label).slice(0, MAX_OUTBOX_LABEL_LENGTH) || id
     const entry: OutboxConfig = {
@@ -244,9 +255,25 @@ export function registerPanelHandlers(s: WorkerServices): void {
   })
 
   handle('outboxes.delete', async (input) => {
-    const outboxes = parseOutboxes(await orca.storage.get(STORAGE_KEYS.outboxes))
-    await orca.storage.set(STORAGE_KEYS.outboxes, removeOutbox(outboxes, trimmed(input?.id)))
+    await s.refreshLang()
+    const t = ctx.t()
+    const id = normalizeOutboxId(trimmed(input?.id))
+    const [{ outboxDir }, rawOutboxes] = await Promise.all([
+      ctx.readSettings(),
+      orca.storage.get(STORAGE_KEYS.outboxes)
+    ])
+    const outboxes = parseOutboxes(rawOutboxes)
+    const target = outboxes.find((o) => o.id === id)
+    if (target) {
+      const legacyKey = await canonicalDirKey(outboxDir)
+      const targetKey = await canonicalDirKey(target.dir)
+      if (isSameOrNestedDir(legacyKey, targetKey)) {
+        throw new Error(t('outboxes.err.deleteCollidesLegacy'))
+      }
+    }
+    await orca.storage.set(STORAGE_KEYS.outboxes, removeOutbox(outboxes, id))
     await s.outbox.syncWatch()
+    await s.publishRoutes()
     return ctx.broadcast()
   })
 

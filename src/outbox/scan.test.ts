@@ -365,16 +365,20 @@ describe('outbox scanner and CLI helper', () => {
     assert.ok(!bad.ok && /format/.test(bad.error))
   })
 
-  test('accepts an optional category and rejects invalid values', () => {
+  test('accepts an optional category; rejects invalid values only in strict mode', () => {
     for (const category of ['fault', 'notice', 'general']) {
-      const res = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category })
+      const res = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category }, undefined, { strictCategory: true })
       assert.ok(res.ok && res.payload.category === category)
     }
     const omitted = validateReminderPayload({ level: 'normal', title: 'T', body: 'B' })
     assert.ok(omitted.ok && omitted.payload.category === undefined)
     const blank = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: '' })
     assert.ok(blank.ok && blank.payload.category === undefined)
-    const bad = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: 'promo' })
+    // Legacy mode ignores unknown categories just like before.
+    const legacyIgnored = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: 'deploy' })
+    assert.ok(legacyIgnored.ok && legacyIgnored.payload.category === undefined)
+    // Per-sender outbox (strict mode) rejects unknown categories.
+    const bad = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: 'promo' }, undefined, { strictCategory: true })
     assert.ok(!bad.ok && /category/.test(bad.error))
   })
 

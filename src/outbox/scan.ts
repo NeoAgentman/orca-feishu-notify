@@ -29,7 +29,8 @@ export type PayloadValidationResult =
 
 export function validateReminderPayload(
   raw: unknown,
-  t: Translate = defaultTranslate
+  t: Translate = defaultTranslate,
+  options: { strictCategory?: boolean } = {}
 ): PayloadValidationResult {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: t('outbox.notObject') }
@@ -94,9 +95,12 @@ export function validateReminderPayload(
   let category: ReminderCategory | undefined
   if (obj.category !== undefined && obj.category !== null && obj.category !== '') {
     if (typeof obj.category !== 'string' || !VALID_CATEGORIES.has(obj.category)) {
-      return { ok: false, error: t('outbox.badCategory') }
+      if (options.strictCategory) {
+        return { ok: false, error: t('outbox.badCategory') }
+      }
+    } else {
+      category = obj.category as ReminderCategory
     }
-    category = obj.category as ReminderCategory
   }
 
   return {
@@ -200,6 +204,8 @@ export interface OutboxScanOptions {
    * the file it is sending but starts no new one.
    */
   shouldStop?: () => boolean
+  /** When true, unknown/invalid `category` values fail validation; false ignores them (legacy). */
+  strictCategory?: boolean
 }
 
 export interface OutboxScanResult {
@@ -304,7 +310,7 @@ export async function scanOutboxOnce(options: OutboxScanOptions): Promise<Outbox
       continue
     }
 
-    const validation = validateReminderPayload(parsed, t)
+    const validation = validateReminderPayload(parsed, t, { strictCategory: options.strictCategory })
     if (!validation.ok) {
       const movedPath = await moveFileSafely(filePath, failedDir, nowFn, options.renameFn)
       await writeFile(

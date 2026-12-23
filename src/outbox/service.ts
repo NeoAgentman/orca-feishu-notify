@@ -9,7 +9,7 @@ import type { WorkerContext } from '../worker/context'
 import { errorMessage } from '../worker/context'
 import type { DeliveryService } from '../worker/deliveries'
 import { cleanupOutboxArchives } from './cleanup'
-import { canonicalDirKey } from './dir-key'
+import { canonicalDirKey, isSameOrNestedDir } from './dir-key'
 import { expandHomeDir, scanOutboxOnce, type OutboxScanResult } from './scan'
 import {
   OUTBOX_FIELDS,
@@ -62,8 +62,11 @@ export type OutboxServiceOptions = {
 
 export class OutboxService {
   private readonly targets = new Map<string, ManagedOutbox>()
-  // Idle promises of removed/replaced targets so close() still waits for their in-flight scans.
+  // Idle promises of removed/replaced targets so close() and re-created targets wait for them.
   private readonly closing = new Set<Promise<void>>()
+  private readonly idleByDir = new Map<string, Promise<void>>()
+  // Persist unarchived-delivery markers per canonical directory across off/on cycles.
+  private readonly dispatchedByDir = new Map<string, Map<string, 'sent' | 'failed'>>()
   private lastCleanupAt = 0
   private cleanupRunning = false
   private timer: ReturnType<typeof setInterval> | null = null
@@ -193,8 +196,12 @@ export class OutboxService {
       const targetKey = await canonicalDirKey(String(dirUpdate[1]))
       const outboxes = parseOutboxes(await ctx.orca.storage.get(STORAGE_KEYS.outboxes))
       for (const outbox of outboxes) {
-        if ((await canonicalDirKey(outbox.dir)) === targetKey) {
+        const otherKey = await canonicalDirKey(outbox.dir)
+        if (otherKey === targetKey) {
           throw new Error(t('outboxes.err.dirDuplicate', { other: outbox.label || outbox.id }))
+        }
+        if (isSameOrNestedDir(otherKey, targetKey)) {
+          throw new Error(t('outboxes.err.dirNested', { other: outbox.label || outbox.id }))
         }
       }
     }
@@ -243,29 +250,32 @@ export class OutboxService {
     ])
     if (this.ctx.isDisposed()) return
 
-    // Register restricted per-sender outboxes FIRST so a colliding legacy outboxDir can never
-    // silently strip restrictions (fail closed).
+    // Reserve ALL configured per-sender outbox dirs (enabled OR disabled) FIRST so disabling a
+    // restricted outbox never hands its folder over to unrestricted legacy (fail closed).
     const desired: { key: string; dir: string; resolvedDir: string; outbox?: OutboxConfig }[] = []
-    const seenDirs = new Set<string>()
+    const reservedDirs: string[] = []
     for (const outbox of parseOutboxes(rawOutboxes)) {
-      if (!outbox.enabled) continue
       const resolvedDir = await canonicalDirKey(outbox.dir)
-      if (seenDirs.has(resolvedDir)) {
-        this.ctx.log(`[outbox] Skipping outbox "${outbox.id}": directory duplicates another active outbox`)
+      if (reservedDirs.some((d) => isSameOrNestedDir(d, resolvedDir))) {
+        this.ctx.log(`[outbox] Skipping outbox "${outbox.id}": directory duplicates or nests inside another outbox`)
         continue
       }
-      seenDirs.add(resolvedDir)
-      desired.push({ key: `outbox:${outbox.id}`, dir: outbox.dir, resolvedDir, outbox })
+      reservedDirs.push(resolvedDir)
+      if (outbox.enabled) {
+        desired.push({ key: `outbox:${outbox.id}`, dir: outbox.dir, resolvedDir, outbox })
+      }
     }
     if (rawLegacyDisabled !== true) {
       const resolvedDir = await canonicalDirKey(outboxDir)
-      if (seenDirs.has(resolvedDir)) {
-        this.ctx.log('[outbox] Skipping legacy shared outbox: directory collides with a per-sender outbox')
+      if (reservedDirs.some((d) => isSameOrNestedDir(d, resolvedDir))) {
+        this.ctx.log('[outbox] Skipping legacy shared outbox: directory collides or nests with a per-sender outbox')
       } else {
-        seenDirs.add(resolvedDir)
+        reservedDirs.push(resolvedDir)
         desired.push({ key: LEGACY_KEY, dir: outboxDir, resolvedDir })
       }
     }
+
+    if (this.ctx.isDisposed()) return
 
     const desiredKeys = new Set(desired.map((d) => d.key))
     for (const [key, existing] of [...this.targets.entries()]) {
@@ -274,8 +284,16 @@ export class OutboxService {
         existing.closed = true
         existing.watcher.close()
         this.targets.delete(key)
-        const pendingIdle = existing.watcher.idle().finally(() => this.closing.delete(pendingIdle))
+        const pendingIdle = existing.watcher.idle().finally(() => {
+          this.closing.delete(pendingIdle)
+          if (this.idleByDir.get(existing.resolvedDir) === pendingIdle) {
+            this.idleByDir.delete(existing.resolvedDir)
+          }
+        })
         this.closing.add(pendingIdle)
+        const prevIdle = this.idleByDir.get(existing.resolvedDir)
+        const chainedIdle = prevIdle ? prevIdle.then(() => pendingIdle, () => pendingIdle) : pendingIdle
+        this.idleByDir.set(existing.resolvedDir, chainedIdle)
       }
     }
 
@@ -298,11 +316,16 @@ export class OutboxService {
     resolvedDir: string
     outbox?: OutboxConfig
   }): ManagedOutbox {
+    let dispatchedNotArchived = this.dispatchedByDir.get(item.resolvedDir)
+    if (!dispatchedNotArchived) {
+      dispatchedNotArchived = new Map<string, 'sent' | 'failed'>()
+      this.dispatchedByDir.set(item.resolvedDir, dispatchedNotArchived)
+    }
     const target: ManagedOutbox = {
       ...item,
       closed: false,
       pendingParse: new Map<string, number>(),
-      dispatchedNotArchived: new Map<string, 'sent' | 'failed'>(),
+      dispatchedNotArchived,
       watcher: null as unknown as OutboxWatcher
     }
     target.watcher = new OutboxWatcher({
@@ -333,6 +356,11 @@ export class OutboxService {
       return { valid: true, outbox: latest }
     }
 
+    // Wait for any retired target watching the same directory to finish archiving before scanning.
+    const priorIdle = this.idleByDir.get(target.resolvedDir)
+    if (priorIdle) await priorIdle.catch(() => undefined)
+    if (ctx.isDisposed() || target.closed) return { processed: 0, pending: 0 }
+
     const initial = await readActiveOutbox()
     if (!initial.valid) return { processed: 0, pending: 0 }
 
@@ -347,6 +375,7 @@ export class OutboxService {
       dispatched: target.dispatchedNotArchived,
       translate: ctx.t(),
       log: ctx.log,
+      strictCategory: target.key !== LEGACY_KEY,
       shouldStop: () => ctx.isDisposed() || target.closed || invalidated,
       dispatch: async (payload) => {
         // Re-read the live policy right before dispatching so edits mid-batch apply immediately.

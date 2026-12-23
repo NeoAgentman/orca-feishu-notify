@@ -116,6 +116,7 @@ Write a `*.json` file into the outbox folder (default `~/.feishu-notify/outbox`)
 | `from` | no | Sender label shown on the card |
 | `to` | no | Route name: send to that route's group instead of your direct chat (see [Routes to group chats](#routes-to-group-chats)) |
 | `format` | no | `card` (default) or `post` (rich text, see [Formats](#formats-card-or-rich-text)) |
+| `category` | no | Sender-declared message category (`fault`, `notice`, `general`) used with per-sender outbox policies. Ignored if unknown in the legacy shared outbox; rejected in per-sender outboxes |
 
 - **Write atomically.** Write the file under a temporary name that starts with `.` (or does not end in `.json`), then rename it to a unique `*.json` name in the same folder. Files that still cannot be parsed after about 10 seconds are moved to `failed/`.
 - **Archives.** Processed files move to `sent/` or `failed/`; a failed file gets a `.error.json` file next to it that explains the error. Archives older than the retention setting are deleted. Unsent files at the top level are never deleted.
@@ -142,7 +143,8 @@ node bin/notify.ts \
 | `--dedupe-key <key>` | Optional 24-hour de-duplication key |
 | `--from <name>` | Optional sender label |
 | `--to <route>` | Optional route name (lower-case letters, digits and hyphens): send to that route's group |
-| `--format <card\|post>` | Message format (default `card`); `post` sends rich text. A reminder over the 30 KB limit is refused with its size |
+| `--format <card\|post>` | Message format (default `card`); `post` sends rich text. A reminder over the 30 KB limit is refused with its size (note: trusted outbox label and downgrade notice also count toward 30 KB) |
+| `--category <fault\|notice\|general>` | Optional sender-declared category used with per-sender outbox direct-message policies (not authentication) |
 | `--list-routes [--json]` | Print the routes set up in the plugin (route name and group name, no group ids) and exit. Reads `.routes.json`, which the plugin keeps in the outbox folder while Orca runs |
 | `--outbox <dir>` | Outbox folder (default `$FEISHU_NOTIFY_OUTBOX` or `~/.feishu-notify/outbox`) |
 
@@ -175,6 +177,7 @@ By default, the plugin watches one shared outbox (`~/.feishu-notify/outbox`) wit
 - **Group routes.** Tick the route names this outbox may use. Disallowed routes are rejected and moved to `failed/` — they never fall back to your direct chat. If an allowed route fails to send, it only falls back to direct chat when direct messages are also allowed for that message.
 - **Max level.** Choose `normal`, `urgent` or `phone`. A message above the limit is downgraded to `maxLevel` and sent with a note rather than dropped.
 - **Legacy shared outbox.** Stays on by default so existing callers keep working. Turn it off once all senders use their own folders.
+- **Calling a per-sender outbox.** Pass `--outbox <dir>` (or set `FEISHU_NOTIFY_OUTBOX`) and, for category-restricted direct messages, `--category <fault|notice|general>`. Files written to a disabled outbox wait untouched until it is re-enabled.
 
 Note that `category` is declared by the sender to prevent accidental sends, not cryptographic authentication, and processes under the same OS user account share filesystem access.
 

@@ -1534,5 +1534,176 @@ describe('Feishu Notify per-sender outboxes', () => {
     assert.equal(sends, 0)
     const state = await activeWorker.request('state.get')
     assert.equal(state.history.find((r) => r.title === 'Should block')?.status, 'rejected')
+
+    // Updating permissions or disabling the colliding outbox (without changing dir) is allowed,
+    // and disabling it must NOT hand the folder over to unrestricted legacy.
+    await activeWorker.request('outboxes.save', {
+      id: 'bot-a',
+      label: 'Bot A',
+      dir: sharedDir,
+      enabled: false,
+      dmMode: 'none',
+      dmCategories: [],
+      allowedRoutes: [],
+      maxLevel: 'normal'
+    })
+    await writeFile(
+      join(sharedDir, '02-still-blocked.json'),
+      JSON.stringify({ level: 'phone', title: 'Still reserved', body: 'x' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    assert.equal(sends, 0)
+    assert.ok((await readdir(sharedDir)).includes('02-still-blocked.json'))
+
+    // Deleting the colliding outbox while legacy outboxDir points at it is refused.
+    await assert.rejects(
+      () => activeWorker!.request('outboxes.delete', { id: 'bot-a' }),
+      /Cannot delete/
+    )
+  })
+
+  test('rejects nested folders and isolates legacy vs per-sender dedupe namespaces', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'feishu-nest-dedupe-'))
+    tempDirs.push(root)
+    const legacyDir = join(root, 'legacy')
+    const nestedDir = join(legacyDir, 'sent')
+    const botADir = join(root, 'bot-a')
+    await mkdir(nestedDir, { recursive: true })
+    await mkdir(botADir, { recursive: true })
+
+    let sends = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_nd', expire: 7200 })
+      }
+      if (url.includes('/open-apis/im/v1/messages')) {
+        sends++
+        return jsonResp({ code: 0, data: { message_id: `om_${sends}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000, systemLocale: 'en-US' })
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_nd', [SECRET_KEYS.appSecret]: 'sec_nd' },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } },
+      settings: { outboxDir: legacyDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    await assert.rejects(
+      () =>
+        activeWorker!.request('outboxes.save', {
+          id: 'nested',
+          label: 'Nested',
+          dir: nestedDir,
+          enabled: true,
+          dmMode: 'none',
+          dmCategories: [],
+          allowedRoutes: [],
+          maxLevel: 'normal'
+        }),
+      /inside or contain/
+    )
+
+    await activeWorker.request('outboxes.save', {
+      id: 'bot-a',
+      label: 'Bot A',
+      dir: botADir,
+      enabled: true,
+      dmMode: 'all',
+      dmCategories: [],
+      allowedRoutes: [],
+      maxLevel: 'normal'
+    })
+    await assert.rejects(
+      () => activeWorker!.request('settings.saveOutbox', { outboxDir: join(botADir, 'sub') }),
+      /inside or contain/
+    )
+
+    // Legacy key "outbox:bot-a:job" and "bot-a:job" must not suppress bot-a's "job".
+    await writeFile(
+      join(legacyDir, '01-legacy.json'),
+      JSON.stringify({ level: 'normal', title: 'Legacy', body: 'x', dedupeKey: 'bot-a:job', category: 'deploy' }),
+      'utf8'
+    )
+    await writeFile(
+      join(legacyDir, '02-legacy-prefixed.json'),
+      JSON.stringify({ level: 'normal', title: 'Legacy2', body: 'x', dedupeKey: 'outbox:bot-a:job' }),
+      'utf8'
+    )
+    await writeFile(
+      join(botADir, '03-bot-a.json'),
+      JSON.stringify({ level: 'normal', title: 'BotA', body: 'x', dedupeKey: 'job' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    assert.equal(sends, 3)
+  })
+
+  test('does not double-send when an outbox is toggled off and back on mid-send', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'feishu-toggle-race-'))
+    tempDirs.push(root)
+    const legacyDir = join(root, 'legacy')
+    const botADir = join(root, 'bot-a')
+    await mkdir(legacyDir, { recursive: true })
+    await mkdir(botADir, { recursive: true })
+
+    let sends = 0
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_tr', expire: 7200 })
+      }
+      if (url.includes('/open-apis/im/v1/messages')) {
+        sends++
+        if (sends === 1) await gate
+        return jsonResp({ code: 0, data: { message_id: `om_${sends}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    setWorkerTestOverrides({ fetchFn, disableTimers: true, nowFn: () => 1_700_000_000_000, systemLocale: 'en-US' })
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_tr', [SECRET_KEYS.appSecret]: 'sec_tr' },
+      storage: { 'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' } },
+      settings: { outboxDir: legacyDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    const baseCfg = {
+      id: 'bot-a',
+      label: 'Bot A',
+      dir: botADir,
+      dmMode: 'all' as const,
+      dmCategories: [] as ('fault' | 'notice' | 'general')[],
+      allowedRoutes: [] as string[],
+      maxLevel: 'normal' as const
+    }
+    await activeWorker.request('outboxes.save', { ...baseCfg, enabled: true })
+    await writeFile(join(botADir, 'x.json'), JSON.stringify({ level: 'normal', title: 'Once', body: 'x' }), 'utf8')
+
+    const firstScan = activeWorker.request('outbox.scanNow')
+    const deadline = Date.now() + 2000
+    while (sends === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(sends, 1)
+
+    // Toggle off and back on while x.json is still in flight.
+    await activeWorker.request('outboxes.save', { ...baseCfg, enabled: false })
+    await activeWorker.request('outboxes.save', { ...baseCfg, enabled: true })
+    const secondScan = activeWorker.request('outbox.scanNow')
+    await new Promise((r) => setTimeout(r, 40))
+    assert.equal(sends, 1)
+
+    release()
+    await Promise.all([firstScan, secondScan])
+    assert.equal(sends, 1)
+    assert.deepEqual(await readdir(join(botADir, 'sent')), ['x.json'])
   })
 })

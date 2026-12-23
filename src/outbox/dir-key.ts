@@ -1,7 +1,7 @@
 // Canonical directory key helper for detecting duplicate outbox paths across symlinks,
 // trailing slashes, relative segments and case-insensitive filesystems (Windows, macOS).
 import { realpath } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { expandHomeDir } from './scan'
 
 /**
@@ -29,4 +29,14 @@ export async function canonicalDirKey(dir: string): Promise<string> {
   return process.platform === 'win32' || process.platform === 'darwin'
     ? resolved.toLowerCase()
     : resolved
+}
+
+/** True when canonical directory keys `a` and `b` are equal or one sits inside the other. */
+export function isSameOrNestedDir(a: string, b: string): boolean {
+  if (a === b) return true
+  const relAB = relative(a, b)
+  if (relAB && !relAB.startsWith('..') && !isAbsolute(relAB)) return true
+  const relBA = relative(b, a)
+  if (relBA && !relBA.startsWith('..') && !isAbsolute(relBA)) return true
+  return false
 }

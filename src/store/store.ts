@@ -15,6 +15,8 @@ export const STORAGE_KEYS = {
   cardMap: 'feishu.cardMap',
   selectedBots: 'feishu.selectedBots',
   dedupe: 'feishu.dedupe',
+  /** Separate 24-hour dedupe namespace for per-sender outboxes (cannot collide with legacy keys). */
+  outboxDedupe: 'feishu.outboxDedupe',
   routes: 'feishu.routes',
   outboxes: 'feishu.outboxes',
   legacyOutboxDisabled: 'feishu.legacyOutboxDisabled',
