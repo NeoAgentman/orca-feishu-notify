@@ -1,9 +1,22 @@
 // Feishu Notify sidebar panel (html). Shows the setup guide while it is active, otherwise two
-// tabs: Records (default once configured) and Settings.
-// View modules render cards; this file owns the top-level layout and the worker event wiring.
+// top-level tabs: Records (default once configured) and Settings (four sub-tabs).
+// View modules render cards and sections; this file owns the top-level layout and worker wiring.
 import type { PluginStateSnapshot, QrSessionState } from '../shared/protocol'
 import { STYLES } from './styles'
-import { P, el, loadSavedTab, orcaLocale, saveTab, setRenderer, setState, tx, type MainTab } from './core'
+import {
+  P,
+  el,
+  loadSavedSettingsTab,
+  loadSavedTab,
+  orcaLocale,
+  renderFeedbackBanner,
+  saveSettingsTab,
+  saveTab,
+  setRenderer,
+  setState,
+  tx,
+  type MainTab
+} from './core'
 import { renderCompactStatusStrip, renderHistoryCard, renderReplyHistoryCard } from './records'
 import {
   renderConnectionDetailsCard,
@@ -15,13 +28,20 @@ import { renderSetupCard, setQrDomain, syncCountdownTimer } from './setup'
 import { renderRoutesCard } from './routes'
 import { renderOutboxesCard } from './outboxes'
 import { renderGuide } from './guide'
+import {
+  SETTINGS_TABS,
+  computeSettingsTabIssues,
+  nextSettingsTabIndex,
+  type SettingsTab
+} from './view-state'
 
 let tabInitialized = false
+let pendingFocusSelector: string | null = null
 
 function renderMainTabs(): HTMLElement {
   const recordsBtn = el(
     'button',
-    { class: P.mainTab === 'records' ? 'main-tab active' : 'main-tab' },
+    { class: P.mainTab === 'records' ? 'main-tab active' : 'main-tab', 'data-focus': 'main-tab:records' },
     tx('tab.records')
   )
   recordsBtn.addEventListener('click', () => {
@@ -32,7 +52,7 @@ function renderMainTabs(): HTMLElement {
 
   const settingsBtn = el(
     'button',
-    { class: P.mainTab === 'settings' ? 'main-tab active' : 'main-tab' },
+    { class: P.mainTab === 'settings' ? 'main-tab active' : 'main-tab', 'data-focus': 'main-tab:settings' },
     tx('tab.settings')
   )
   settingsBtn.addEventListener('click', () => {
@@ -44,29 +64,117 @@ function renderMainTabs(): HTMLElement {
   return el('nav', { class: 'main-tabs', 'aria-label': tx('tab.aria') }, recordsBtn, settingsBtn)
 }
 
-/** Re-rendering replaces the DOM; keep the caret in a draft field the person is typing in. */
-function captureDraftFocus(): (() => void) | null {
+function selectSettingsTab(tab: SettingsTab, focusTab = false): void {
+  P.settingsTab = tab
+  saveSettingsTab(tab)
+  if (focusTab) pendingFocusSelector = `#settings-tab-${tab}`
+  render()
+}
+
+function renderSettingsSubTabs(issues: Record<SettingsTab, boolean>): HTMLElement {
+  const tablist = el('div', {
+    class: 'sub-tabs',
+    role: 'tablist',
+    'aria-label': tx('settingsTab.aria')
+  })
+
+  SETTINGS_TABS.forEach((tab, index) => {
+    const active = P.settingsTab === tab
+    const hasIssue = issues[tab]
+    const btn = el(
+      'button',
+      {
+        id: `settings-tab-${tab}`,
+        type: 'button',
+        role: 'tab',
+        class: active ? 'sub-tab active' : 'sub-tab',
+        'aria-selected': active ? 'true' : 'false',
+        'aria-controls': `settings-panel-${tab}`,
+        tabindex: active ? '0' : '-1',
+        'data-focus': `settings-tab:${tab}`
+      },
+      tx(`settingsTab.${tab}`),
+      hasIssue ? el('span', { class: 'tab-dot', 'aria-hidden': 'true' }) : null,
+      hasIssue ? el('span', { class: 'sr-only' }, tx('settingsTab.issueAria')) : null
+    )
+    btn.addEventListener('click', () => {
+      selectSettingsTab(tab)
+    })
+    btn.addEventListener('keydown', (ev) => {
+      const nextIndex = nextSettingsTabIndex(index, ev.key)
+      if (nextIndex === null) return
+      ev.preventDefault()
+      selectSettingsTab(SETTINGS_TABS[nextIndex], true)
+    })
+    tablist.append(btn)
+  })
+
+  return tablist
+}
+
+function renderSettingsBody(s: PluginStateSnapshot): HTMLElement {
+  const tab = P.settingsTab
+  const panel = el('div', {
+    id: `settings-panel-${tab}`,
+    class: 'settings-tabpanel-cards',
+    role: 'tabpanel',
+    'aria-labelledby': `settings-tab-${tab}`
+  })
+
+  if (tab === 'general') {
+    panel.append(renderConnectionDetailsCard(s), renderTestCard(s))
+  } else if (tab === 'groups') {
+    panel.append(renderRoutesCard(s))
+  } else if (tab === 'outboxes') {
+    panel.append(renderOutboxesCard(s))
+  } else {
+    panel.append(renderSetupGuideCard(s), renderOutboxSettingsCard(s), renderSetupCard(s))
+  }
+  const fb = renderFeedbackBanner(P.tabFeedback[tab])
+  if (fb) panel.append(fb)
+  return panel
+}
+
+/** Re-rendering replaces the DOM; keep focus and caret position across updates. */
+function captureFocus(): (() => void) | null {
   const active = document.activeElement
-  if (!(active instanceof HTMLInputElement)) return null
-  const key = active.getAttribute('data-draft')
-  if (!key) return null
-  const { selectionStart, selectionEnd } = active
-  return () => {
-    const next = document.querySelector<HTMLInputElement>(`input[data-draft="${key}"]`)
-    if (!next || next.disabled) return
-    next.focus()
-    try {
-      next.setSelectionRange(selectionStart, selectionEnd)
-    } catch {
-      // Some input types do not support selection ranges.
+  if (!(active instanceof HTMLElement)) return null
+
+  const draftKey = active.getAttribute('data-draft')
+  if (draftKey && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
+    const { selectionStart, selectionEnd } = active
+    return () => {
+      const next = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-draft="${CSS.escape(draftKey)}"]`
+      )
+      if (!next || next.disabled) return
+      next.focus()
+      if (selectionStart !== null && selectionEnd !== null) {
+        try {
+          next.setSelectionRange(selectionStart, selectionEnd)
+        } catch {
+          // Some input types do not support selection ranges.
+        }
+      }
     }
   }
+
+  const focusKey = active.getAttribute('data-focus')
+  if (focusKey) {
+    return () => {
+      const next = document.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)
+      if (!next || (next as HTMLButtonElement).disabled) return
+      next.focus()
+    }
+  }
+
+  return null
 }
 
 function render(): void {
   const root = document.getElementById('app')
   if (!root) return
-  const restoreFocus = captureDraftFocus()
+  const restoreFocus = captureFocus()
   root.replaceChildren()
 
   if (!P.state) {
@@ -88,20 +196,22 @@ function render(): void {
       renderReplyHistoryCard(P.state),
       renderHistoryCard(P.state)
     )
+    const fb = renderFeedbackBanner(P.feedback)
+    if (fb) container.append(fb)
   } else {
-    container.append(
-      renderConnectionDetailsCard(P.state),
-      renderSetupGuideCard(P.state),
-      renderOutboxSettingsCard(P.state),
-      renderRoutesCard(P.state),
-      renderOutboxesCard(P.state),
-      renderTestCard(P.state),
-      renderSetupCard(P.state)
-    )
+    const issues = computeSettingsTabIssues(P.state)
+    container.append(renderSettingsSubTabs(issues), renderSettingsBody(P.state))
   }
 
   root.append(container)
-  restoreFocus?.()
+
+  if (pendingFocusSelector) {
+    const target = document.querySelector<HTMLElement>(pendingFocusSelector)
+    pendingFocusSelector = null
+    target?.focus()
+  } else {
+    restoreFocus?.()
+  }
   syncCountdownTimer()
 }
 
@@ -149,7 +259,13 @@ function init(): void {
       setQrDomain(initial.domain)
       if (!tabInitialized) {
         tabInitialized = true
-        P.mainTab = initial.configured ? (loadSavedTab() ?? 'records') : 'settings'
+        if (initial.configured) {
+          P.mainTab = loadSavedTab() ?? 'records'
+          P.settingsTab = loadSavedSettingsTab() ?? 'general'
+        } else {
+          P.mainTab = 'settings'
+          P.settingsTab = 'connection'
+        }
       }
       render()
     })

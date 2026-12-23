@@ -3,25 +3,33 @@
 import type { DeliveryRecord, PluginStateSnapshot, ReminderLevel, ReplyRecord, WsStatusSnapshot } from '../shared/protocol'
 import { emptyOutboxDraft, syncOutboxDraft, type OutboxDraft } from '../outbox/settings-input'
 import { resolveLang, translator, type MessageKey, type MessageParams, type Translate } from '../i18n'
+import { isSettingsTab, type SettingsTab } from './view-state'
 
 export type MainTab = 'records' | 'settings'
 export type Feedback = { tone: 'success' | 'warning' | 'error'; text: string }
 
 const TAB_STORAGE_KEY = 'feishu-notify:main-tab'
+const SETTINGS_TAB_STORAGE_KEY = 'feishu-notify:settings-tab'
 
 /** Mutable panel state shared by the view modules. */
 export const P: {
   state: PluginStateSnapshot | null
   mainTab: MainTab
+  settingsTab: SettingsTab
   busy: boolean
+  /** Shared feedback used by the setup guide and top-level load errors. */
   feedback: Feedback | null
+  /** Per-tab feedback so an action's result stays on the Settings tab where it ran. */
+  tabFeedback: Partial<Record<SettingsTab, Feedback | null>>
   /** Sidebar copy of the outbox settings; fields being edited survive state broadcasts. */
   outboxDraft: OutboxDraft
 } = {
   state: null,
   mainTab: 'records',
+  settingsTab: 'general',
   busy: false,
   feedback: null,
+  tabFeedback: {},
   outboxDraft: emptyOutboxDraft()
 }
 
@@ -173,15 +181,46 @@ export function saveTab(tab: MainTab): void {
   }
 }
 
+export function loadSavedSettingsTab(): SettingsTab | null {
+  try {
+    const v = localStorage.getItem(SETTINGS_TAB_STORAGE_KEY)
+    return isSettingsTab(v) ? v : null
+  } catch {
+    return null
+  }
+}
+
+export function saveSettingsTab(tab: SettingsTab): void {
+  try {
+    localStorage.setItem(SETTINGS_TAB_STORAGE_KEY, tab)
+  } catch {
+    // Ignore storage errors in restricted frames
+  }
+}
+
+export function setTabFeedback(tab: SettingsTab, feedback: Feedback | null): void {
+  P.tabFeedback[tab] = feedback
+}
+
+export function renderFeedbackBanner(feedback: Feedback | null | undefined): HTMLElement | null {
+  if (!feedback) return null
+  return el('div', { class: `banner panel-feedback ${feedback.tone}`, role: 'status' }, feedback.text)
+}
+
 export async function runAction(fn: () => Promise<void>): Promise<void> {
   P.busy = true
   requestRender()
   try {
     await fn()
   } catch (err) {
-    P.feedback = {
+    const fb: Feedback = {
       tone: 'error',
       text: err instanceof Error ? err.message : String(err)
+    }
+    if (P.state?.onboarding.record.status === 'active' || P.mainTab !== 'settings') {
+      P.feedback = fb
+    } else {
+      P.tabFeedback[P.settingsTab] = fb
     }
   } finally {
     P.busy = false
