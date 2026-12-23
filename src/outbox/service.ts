@@ -298,6 +298,7 @@ export class OutboxService {
     }
 
     for (const item of desired) {
+      if (this.ctx.isDisposed()) return
       let target = this.targets.get(item.key)
       if (!target) {
         target = this.createTarget(item)

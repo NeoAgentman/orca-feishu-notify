@@ -217,9 +217,13 @@ export function registerPanelHandlers(s: WorkerServices): void {
     }
 
     const legacyKey = await canonicalDirKey(outboxDir)
-    const sameDirAsExisting = existing ? (await canonicalDirKey(existing.dir)) === targetKey : false
+    const existingDirKey = existing ? await canonicalDirKey(existing.dir) : undefined
+    const sameDirAsExisting = existingDirKey === targetKey
     // Allow updating permissions / disabling an existing outbox even if legacy outboxDir collides with it.
     if (!sameDirAsExisting) {
+      if (existingDirKey && isSameOrNestedDir(legacyKey, existingDirKey)) {
+        throw new Error(t('outboxes.err.deleteCollidesLegacy'))
+      }
       if (targetKey === legacyKey) throw new Error(t('outboxes.err.dirSameAsLegacy'))
       if (isSameOrNestedDir(legacyKey, targetKey)) {
         throw new Error(t('outboxes.err.dirNested', { other: t('outboxes.legacyName') }))

@@ -1706,4 +1706,44 @@ describe('Feishu Notify per-sender outboxes', () => {
     assert.equal(sends, 1)
     assert.deepEqual(await readdir(join(botADir, 'sent')), ['x.json'])
   })
+
+  test('recovers route publishing after a transient storage read error', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'feishu-route-recover-'))
+    tempDirs.push(root)
+    const legacyDir = join(root, 'legacy')
+    await mkdir(legacyDir, { recursive: true })
+
+    setWorkerTestOverrides({ disableTimers: true, publishRouteIndex: true, systemLocale: 'en-US' })
+    const store = new Map<string, unknown>([
+      ['feishu.config', { domain: 'feishu', recipientOpenId: 'ou_owner' }]
+    ])
+    let failOnce = true
+    const host = mockHost({
+      secrets: { [SECRET_KEYS.appId]: 'cli_rr', [SECRET_KEYS.appSecret]: 'sec_rr' },
+      settings: { outboxDir: legacyDir },
+      results: {
+        'storage.get': (params: { key?: string }) => {
+          const key = params?.key ?? ''
+          if (failOnce && key === 'feishu.routes') {
+            failOnce = false
+            throw new Error('transient storage failure')
+          }
+          return store.has(key) ? { value: store.get(key) } : { value: null }
+        },
+        'storage.set': (params: { key?: string; value?: unknown }) => {
+          if (params?.key) store.set(params.key, params.value)
+          return { ok: true }
+        }
+      }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+    await new Promise((r) => setTimeout(r, 30))
+
+    // Next routes.save must succeed and update .routes.json even after the failed startup read.
+    await activeWorker.request('routes.save', { name: 'alerts', chatId: 'oc_1', chatName: 'Alerts' })
+    const index = JSON.parse(await readFile(join(legacyDir, '.routes.json'), 'utf8')) as {
+      routes: { name: string }[]
+    }
+    assert.deepEqual(index.routes.map((r) => r.name), ['alerts'])
+  })
 })

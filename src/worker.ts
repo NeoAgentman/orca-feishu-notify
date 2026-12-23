@@ -192,35 +192,39 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!routeIndexEnabled) return Promise.resolve()
     routeIndexChain = routeIndexChain.then(async () => {
       if (disposed) return
-      const [{ outboxDir }, rawRoutes, rawOutboxes, rawLegacyDisabled] = await Promise.all([
-        ctx.readSettings(),
-        orca.storage.get(STORAGE_KEYS.routes),
-        orca.storage.get(STORAGE_KEYS.outboxes),
-        orca.storage.get(STORAGE_KEYS.legacyOutboxDisabled)
-      ])
-      const routes = parseRoutes(rawRoutes)
-      const now = nowFn()
-      const reservedDirs: string[] = []
-      for (const outbox of parseOutboxes(rawOutboxes)) {
-        const key = await canonicalDirKey(outbox.dir)
-        if (reservedDirs.some((d) => isSameOrNestedDir(d, key))) continue
-        reservedDirs.push(key)
-        if (!outbox.enabled) continue
-        try {
-          await writeRouteIndex(outbox.dir, buildRouteIndex(filterAllowedRoutes(routes, outbox), now))
-        } catch (err) {
-          log(`[routes] Cannot write the route list for outbox "${outbox.id}": ${errorMessage(err)}`)
-        }
-      }
-      if (rawLegacyDisabled !== true) {
-        const legacyKey = await canonicalDirKey(outboxDir)
-        if (!reservedDirs.some((d) => isSameOrNestedDir(d, legacyKey))) {
+      try {
+        const [{ outboxDir }, rawRoutes, rawOutboxes, rawLegacyDisabled] = await Promise.all([
+          ctx.readSettings(),
+          orca.storage.get(STORAGE_KEYS.routes),
+          orca.storage.get(STORAGE_KEYS.outboxes),
+          orca.storage.get(STORAGE_KEYS.legacyOutboxDisabled)
+        ])
+        const routes = parseRoutes(rawRoutes)
+        const now = nowFn()
+        const reservedDirs: string[] = []
+        for (const outbox of parseOutboxes(rawOutboxes)) {
+          const key = await canonicalDirKey(outbox.dir)
+          if (reservedDirs.some((d) => isSameOrNestedDir(d, key))) continue
+          reservedDirs.push(key)
+          if (!outbox.enabled) continue
           try {
-            await writeRouteIndex(outboxDir, buildRouteIndex(routes, now))
+            await writeRouteIndex(outbox.dir, buildRouteIndex(filterAllowedRoutes(routes, outbox), now))
           } catch (err) {
-            log(`[routes] Cannot write the route list for the CLI: ${errorMessage(err)}`)
+            log(`[routes] Cannot write the route list for outbox "${outbox.id}": ${errorMessage(err)}`)
           }
         }
+        if (rawLegacyDisabled !== true) {
+          const legacyKey = await canonicalDirKey(outboxDir)
+          if (!reservedDirs.some((d) => isSameOrNestedDir(d, legacyKey))) {
+            try {
+              await writeRouteIndex(outboxDir, buildRouteIndex(routes, now))
+            } catch (err) {
+              log(`[routes] Cannot write the route list for the CLI: ${errorMessage(err)}`)
+            }
+          }
+        }
+      } catch (err) {
+        log(`[routes] Cannot write the route list for the CLI: ${errorMessage(err)}`)
       }
     })
     return routeIndexChain
