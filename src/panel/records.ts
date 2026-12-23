@@ -3,7 +3,27 @@
 import type { DeliveryRecord, PluginStateSnapshot, ReplyRecord } from '../shared/protocol'
 import { deliveryDestination } from '../shared/routes'
 import { el, formatTime, levelBadge, replyStatusBadge, statusBadge, tx, wsBadge } from './core'
-import { partitionDeliveries, partitionReplies } from './view-state'
+import {
+  deliverySender,
+  formatDeliveryTitleForSender,
+  partitionDeliveries,
+  partitionReplies,
+  replySender,
+  type RecordSender
+} from './view-state'
+
+function senderTag(sender: RecordSender): HTMLElement {
+  if (sender.kind === 'bot') {
+    return el('span', { class: 'sender-tag sender-bot' }, sender.name)
+  }
+  if (sender.kind === 'test') {
+    return el('span', { class: 'sender-tag sender-muted' }, tx('sender.test'))
+  }
+  if (sender.kind === 'shared') {
+    return el('span', { class: 'sender-tag sender-muted' }, tx('sender.sharedOutbox'))
+  }
+  return el('span', { class: 'sender-tag sender-unknown' }, tx('sender.unknown'))
+}
 
 let replyNormalOpen = false
 let historyNormalOpen = false
@@ -22,12 +42,14 @@ export function renderCompactStatusStrip(s: PluginStateSnapshot): HTMLElement {
 }
 
 function renderReplyRow(item: ReplyRecord): HTMLElement {
+  const sender = replySender(item)
   const topRow = el(
     'div',
     { class: 'row-between' },
     el(
       'div',
       { class: 'row' },
+      senderTag(sender),
       el('span', { class: 'badge badge-accent' }, `#${item.itemNumber}`),
       replyStatusBadge(item.status),
       el('span', { class: 'muted' }, tx(`reply.source.${item.source}`))
@@ -126,16 +148,15 @@ function destinationBadge(item: DeliveryRecord): HTMLElement | null {
 }
 
 function renderDeliveryRow(item: DeliveryRecord): HTMLElement {
-  const outboxBadge = item.outboxId
-    ? el('span', { class: 'badge badge-neutral' }, item.outboxLabel || item.outboxId)
-    : null
+  const sender = deliverySender(item)
+  const title = formatDeliveryTitleForSender(item.title, sender)
   const topRow = el(
     'div',
     { class: 'row-between' },
-    el('div', { class: 'row' }, levelBadge(item.level), statusBadge(item.status), outboxBadge, destinationBadge(item)),
+    el('div', { class: 'row' }, senderTag(sender), levelBadge(item.level), statusBadge(item.status), destinationBadge(item)),
     el('span', { class: 'muted' }, `${formatTime(item.timestamp)} · ${tx(`source.${item.source}`)}`)
   )
-  const row = el('div', { class: 'history-item' }, topRow, el('div', {}, item.title))
+  const row = el('div', { class: 'history-item' }, topRow, el('div', {}, title))
   if (item.downgradedFrom) {
     row.append(
       el(

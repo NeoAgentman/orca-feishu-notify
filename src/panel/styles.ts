@@ -278,6 +278,35 @@ export const STYLES = `
   .records-normal-details > .history-list {
     margin-top: 8px;
   }
+  .sender-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sender-bot {
+    background: var(--orca-accent, rgba(59, 130, 246, 0.2));
+    color: var(--orca-accent-foreground, var(--orca-foreground, #ffffff));
+    border: 1px solid var(--orca-border, rgba(59, 130, 246, 0.4));
+  }
+  .sender-muted {
+    background: var(--orca-muted, rgba(148, 163, 184, 0.16));
+    color: var(--orca-foreground, #e5e7eb);
+    border: 1px solid var(--orca-border, #2a2f3a);
+  }
+  .sender-unknown {
+    background: transparent;
+    color: var(--orca-muted-foreground, #9ca3af);
+    border: 1px dashed var(--orca-border, #2a2f3a);
+    font-weight: 500;
+  }
   .status-strip {
     display: flex;
     align-items: center;

@@ -290,6 +290,7 @@ export class NeedsYouPoller {
             level: 'normal',
             title: needsYouTitle(botName, item, t),
             source: 'needs-you',
+            botName,
             status: result.status,
             ...(result.messageId ? { messageId: result.messageId } : {}),
             ...(result.error ? { error: result.error } : {}),

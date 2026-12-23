@@ -2,6 +2,8 @@ import { assert, describe, test } from 'orca/testing'
 import type { DeliveryRecord, OutboxConfig, PluginStateSnapshot, ReplyRecord, RouteConfig } from '../shared/protocol'
 import {
   computeSettingsTabIssues,
+  deliverySender,
+  formatDeliveryTitleForSender,
   getStaleRouteNames,
   hasStaleRoutes,
   isDeliveryAttention,
@@ -10,7 +12,8 @@ import {
   isSettingsTab,
   nextSettingsTabIndex,
   partitionDeliveries,
-  partitionReplies
+  partitionReplies,
+  replySender
 } from './view-state'
 
 function delivery(overrides: Partial<DeliveryRecord>): DeliveryRecord {
@@ -197,5 +200,54 @@ describe('panel view-state helpers', () => {
     assert.equal(nextSettingsTabIndex(2, 'Home'), 0)
     assert.equal(nextSettingsTabIndex(1, 'End'), 3)
     assert.equal(nextSettingsTabIndex(1, 'Enter'), null)
+  })
+
+  test('deliverySender and replySender resolve sources without guessing', () => {
+    assert.deepEqual(deliverySender(delivery({ source: 'panel' })), { kind: 'test' })
+    assert.deepEqual(
+      deliverySender(delivery({ source: 'outbox', outboxId: 'bot-a', outboxLabel: 'Assistant' })),
+      { kind: 'bot', name: 'Assistant' }
+    )
+    assert.deepEqual(
+      deliverySender(delivery({ source: 'outbox', outboxId: 'bot-a' })),
+      { kind: 'bot', name: 'bot-a' }
+    )
+    assert.deepEqual(
+      deliverySender(delivery({ source: 'outbox', legacyOutbox: true })),
+      { kind: 'shared' }
+    )
+    // Pre-upgrade outbox record has neither outboxId nor legacyOutbox -> unknown
+    assert.deepEqual(deliverySender(delivery({ source: 'outbox' })), { kind: 'unknown' })
+    // Needs you with botName vs pre-upgrade without botName (do not guess from title)
+    assert.deepEqual(
+      deliverySender(delivery({ source: 'needs-you', botName: 'Research', title: '[Research · Needs you] #5 Go' })),
+      { kind: 'bot', name: 'Research' }
+    )
+    assert.deepEqual(
+      deliverySender(delivery({ source: 'needs-you', title: '[Assistant · Needs you] #1 Old' })),
+      { kind: 'unknown' }
+    )
+
+    assert.deepEqual(replySender(reply({ botName: 'Assistant' })), { kind: 'bot', name: 'Assistant' })
+    assert.deepEqual(replySender(reply({})), { kind: 'unknown' })
+  })
+
+  test('formatDeliveryTitleForSender avoids repeating leading bot name', () => {
+    assert.equal(
+      formatDeliveryTitleForSender('[Assistant · Needs you] #12 Pick date', { kind: 'bot', name: 'Assistant' }),
+      '[Needs you] #12 Pick date'
+    )
+    assert.equal(
+      formatDeliveryTitleForSender('[Research · 待你处理] #4 确认', { kind: 'bot', name: 'research' }),
+      '[待你处理] #4 确认'
+    )
+    assert.equal(
+      formatDeliveryTitleForSender('[Assistant · Needs you] #1 Old', { kind: 'unknown' }),
+      '[Assistant · Needs you] #1 Old'
+    )
+    assert.equal(
+      formatDeliveryTitleForSender('Disk usage above 90%', { kind: 'bot', name: 'Assistant' }),
+      'Disk usage above 90%'
+    )
   })
 })

@@ -109,6 +109,10 @@ export type DeliveryRecord = {
   outboxId?: string
   /** Snapshot of the outbox display label at delivery time. */
   outboxLabel?: string
+  /** True when the file came from the legacy shared outbox (distinct from pre-upgrade records). */
+  legacyOutbox?: boolean
+  /** Bot name for Needs you deliveries (absent on pre-upgrade records). */
+  botName?: string
   /** Validated sender-declared category, if present. */
   category?: ReminderCategory
   /** Original requested level when clamped down to the outbox's `maxLevel`. */
@@ -125,6 +129,8 @@ export type ReplyRecord = {
   timestamp: number
   itemNumber: number
   askEventId?: string
+  /** Bot name that owns the Needs you item (absent on pre-upgrade records). */
+  botName?: string
   answer: string
   source: ReplySource
   status: ReplyStatus

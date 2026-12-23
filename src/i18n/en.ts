@@ -49,6 +49,9 @@ export const en = {
   'history.empty': 'No reminders sent yet.',
   'records.noFailures': 'No recent failures.',
   'records.showNormal': '{n} other normal',
+  'sender.test': 'Test',
+  'sender.sharedOutbox': 'Shared outbox',
+  'sender.unknown': 'Source not recorded',
 
   // Panel: connection card
   'conn.title': 'Connection & Watchers',

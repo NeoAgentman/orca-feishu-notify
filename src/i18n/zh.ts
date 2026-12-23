@@ -49,6 +49,9 @@ export const zh: Record<MessageKey, string> = {
   'history.empty': '还没有发送过提醒。',
   'records.noFailures': '最近没有失败。',
   'records.showNormal': '另有 {n} 条正常',
+  'sender.test': '测试',
+  'sender.sharedOutbox': '共享发件箱',
+  'sender.unknown': '来源未记录',
 
   'conn.title': '连接与监听',
   'conn.appLabel': '飞书应用',

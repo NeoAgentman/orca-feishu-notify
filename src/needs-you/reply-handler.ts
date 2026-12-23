@@ -224,6 +224,7 @@ export class NeedsYouReplyHandler {
         id: randomUUID(),
         timestamp: this.nowFn(),
         itemNumber: input.itemNumber,
+        ...(input.botName ? { botName: input.botName } : {}),
         answer: '(unverified)',
         source: input.source,
         status: 'failed',
@@ -295,6 +296,7 @@ export class NeedsYouReplyHandler {
         timestamp: this.nowFn(),
         itemNumber: input.itemNumber,
         ...(targetAsk ? { askEventId: targetAsk.askEventId } : {}),
+        botName: ownerName,
         answer: answerText,
         source: input.source,
         status: 'duplicate'
@@ -350,6 +352,7 @@ export class NeedsYouReplyHandler {
         timestamp: this.nowFn(),
         itemNumber: input.itemNumber,
         ...(targetAsk ? { askEventId: targetAsk.askEventId } : {}),
+        botName: ownerName,
         answer: answerText,
         source: input.source,
         status: 'replied'
@@ -368,6 +371,7 @@ export class NeedsYouReplyHandler {
         timestamp: this.nowFn(),
         itemNumber: input.itemNumber,
         ...(targetAsk ? { askEventId: targetAsk.askEventId } : {}),
+        botName: ownerName,
         answer: answerText,
         source: input.source,
         status: 'failed',

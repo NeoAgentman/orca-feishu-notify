@@ -441,10 +441,10 @@ describe('Needs-you interactive cards and secure reply handler', () => {
     await quote('om_note1', 'first answer')
     await quote('om_note2', 'second answer')
     assert.deepEqual(
-      replies.slice(-2).map((r) => [r.answer, r.status]),
+      replies.slice(-2).map((r) => [r.botName, r.answer, r.status]),
       [
-        ['first answer', 'replied'],
-        ['second answer', 'replied']
+        ['Assistant', 'first answer', 'replied'],
+        ['Assistant', 'second answer', 'replied']
       ]
     )
     assert.equal(sends.length, 3)

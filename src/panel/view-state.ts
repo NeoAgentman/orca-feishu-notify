@@ -125,3 +125,42 @@ export function nextSettingsTabIndex(currentIndex: number, key: string, count = 
   if (key === 'End') return count - 1
   return null
 }
+
+export type RecordSender =
+  | { kind: 'bot'; name: string }
+  | { kind: 'test' }
+  | { kind: 'shared' }
+  | { kind: 'unknown' }
+
+/**
+ * Resolves the sender label shown at the front of a delivery record.
+ * Never guesses from the title or JSON `from`; pre-upgrade records without source metadata
+ * show as unknown.
+ */
+export function deliverySender(item: DeliveryRecord): RecordSender {
+  if (item.source === 'panel') return { kind: 'test' }
+  if (item.source === 'needs-you') {
+    const name = item.botName?.trim()
+    return name ? { kind: 'bot', name } : { kind: 'unknown' }
+  }
+  const outboxName = (item.outboxLabel || item.outboxId || '').trim()
+  if (outboxName) return { kind: 'bot', name: outboxName }
+  if (item.legacyOutbox) return { kind: 'shared' }
+  return { kind: 'unknown' }
+}
+
+/** Resolves the sender label shown at the front of a reply record. */
+export function replySender(item: ReplyRecord): RecordSender {
+  const name = item.botName?.trim()
+  return name ? { kind: 'bot', name } : { kind: 'unknown' }
+}
+
+/**
+ * Removes a leading `<botName> · ` prefix from a bracketed Needs you title when the same bot
+ * name is already shown as the sender tag on that row.
+ */
+export function formatDeliveryTitleForSender(title: string, sender: RecordSender): string {
+  if (sender.kind !== 'bot' || !sender.name) return title
+  const escaped = sender.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return title.replace(new RegExp(`^\\[${escaped}\\s*·\\s*`, 'i'), '[')
+}

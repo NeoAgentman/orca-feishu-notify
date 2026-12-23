@@ -65,7 +65,7 @@ export class DeliveryService {
       source: 'outbox',
       status: 'failed',
       error,
-      ...(outbox ? { outboxId: outbox.id, outboxLabel: label } : {})
+      ...(outbox ? { outboxId: outbox.id, outboxLabel: label } : { legacyOutbox: true })
     })
     await this.ctx.broadcast()
     const tag = outbox ? ` (${outbox.id})` : ''
@@ -82,7 +82,11 @@ export class DeliveryService {
     const now = ctx.nowFn()
     const outboxLabel = outbox ? outbox.label.trim() || outbox.id : undefined
     const identity: Partial<DeliveryRecord> = {
-      ...(outbox ? { outboxId: outbox.id, outboxLabel } : {}),
+      ...(outbox
+        ? { outboxId: outbox.id, outboxLabel }
+        : source === 'outbox'
+          ? { legacyOutbox: true }
+          : {}),
       ...(payload.category ? { category: payload.category } : {})
     }
 
