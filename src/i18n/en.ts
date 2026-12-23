@@ -458,7 +458,7 @@ export const en = {
   'outboxes.err.dir': 'Enter an outbox folder path.',
   'outboxes.err.dmMode': 'Invalid direct-message policy.',
   'outboxes.err.maxLevel': 'Invalid max level: expected normal, urgent, or phone.',
-  'outboxes.err.dirSameAsLegacy': 'This folder is already used as the legacy shared outbox. Change Outbox folder first if you want to restrict it.',
+  'outboxes.err.dirSameAsLegacy': 'This folder is already used as the legacy shared outbox. Change Outbox folder in Connection → Outbox & Cleanup first if you want to restrict it.',
   'outboxes.err.dirDuplicate': 'This folder is already used by outbox "{other}".',
   'outboxes.err.dirNested': 'This folder cannot be inside or contain outbox "{other}".',
   'outboxes.err.deleteCollidesLegacy': 'Cannot delete: the legacy Outbox folder points to this same directory (or inside it). Change Outbox folder first.',
