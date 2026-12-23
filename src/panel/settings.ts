@@ -14,10 +14,14 @@ import {
 } from '../outbox/settings-input'
 import { LANGUAGE_SETTINGS, type LanguageSetting } from '../i18n'
 import { buildTestRequestInput } from './requests'
-import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, setTabFeedback, tx, wsBadge, type Feedback } from './core'
+import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, setTabFeedback, tx, type Feedback } from './core'
+import { renderSetupCard } from './setup'
 
 let phoneConfirmOpen = false
 let botsPickerOpen = false
+let appInfoOpen = false
+let appInfoUserToggled = false
+let outboxSettingsOpen = false
 let outboxFeedback: Feedback | null = null
 
 export function renderGeneralTab(s: PluginStateSnapshot): HTMLElement {
@@ -246,39 +250,9 @@ export function renderGeneralTab(s: PluginStateSnapshot): HTMLElement {
   return wrap
 }
 
-export function renderConnectionDetailsCard(s: PluginStateSnapshot): HTMLElement {
-  const connBadge = s.configured
-    ? el('span', { class: 'badge badge-success' }, tx('status.connected'))
-    : el('span', { class: 'badge badge-warning' }, tx('status.notConnected'))
-
-  const header = el('div', { class: 'card-header' }, el('h2', { class: 'card-title' }, tx('conn.title')), connBadge)
-
-  const kv = el(
-    'div',
-    { class: 'kv-grid' },
-    el('span', { class: 'muted' }, tx('conn.domain')),
-    el('span', {}, s.domain === 'lark' ? tx('conn.domainLark') : tx('conn.domainFeishu')),
-    el('span', { class: 'muted' }, tx('conn.appId')),
-    el('span', { class: 'mono' }, s.appIdMasked || '—'),
-    el('span', { class: 'muted' }, tx('conn.appSecret')),
-    el('span', { class: 'muted' }, s.hasAppSecret ? tx('conn.secretStored') : tx('conn.notSet')),
-    el('span', { class: 'muted' }, tx('conn.recipient')),
-    el('span', { class: 'mono' }, s.recipientOpenId ? maskOpenId(s.recipientOpenId) : '—'),
-    el('span', { class: 'muted' }, tx('conn.outbox')),
-    el('span', { class: 'mono' }, s.outboxDir)
-  )
-
-  const card = el('section', { class: 'card' }, header, kv, ...renderWatchControls(s))
-
-  if (s.needsYouLastError) {
-    card.append(el('div', { class: 'banner warning' }, tx('conn.needsYouError', { error: s.needsYouLastError })))
-  }
-  return card
-}
-
 /**
- * Needs you push, Feishu replies, watched bots and language. Shared by the Settings tab and the
- * setup guide's settings step (which marks the recommended choices).
+ * Needs you push, Feishu replies, watched bots and language. Used by the setup guide's settings
+ * step (which marks the recommended choices).
  */
 export function renderWatchControls(s: PluginStateSnapshot, showRecommended = false): HTMLElement[] {
   const recommended = (): HTMLElement | null =>
@@ -390,18 +364,39 @@ function outboxFieldError(field: OutboxField): string | null {
   return res.ok ? null : tx(res.key, res.params)
 }
 
-export function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
-  const header = el(
-    'div',
-    { class: 'card-header' },
-    el('h2', { class: 'card-title' }, tx('settings.outboxTitle'))
-  )
+export function hasOutboxSettingsError(): boolean {
+  return OUTBOX_FIELDS.some((f) => outboxFieldError(f) !== null) || outboxFeedback?.tone === 'error'
+}
 
+function buildOutboxSettingsForm(s: PluginStateSnapshot, inTab: boolean): HTMLElement[] {
   const fieldNodes: HTMLElement[] = []
   const inputs: Partial<Record<OutboxField, HTMLInputElement>> = {}
   const errorNodes: Partial<Record<OutboxField, HTMLElement>> = {}
-  const saveBtn = el('button', { class: 'primary' }, tx('settings.save'))
-  const resetBtn = el('button', {}, tx('settings.reset'))
+  const saveBtn = el('button', { type: 'button', class: 'primary', 'data-focus': 'outbox:save' }, tx('settings.save'))
+  const resetBtn = el('button', { type: 'button', 'data-focus': 'outbox:reset' }, tx('settings.reset'))
+
+  const syncConnectionDot = (): void => {
+    if (!inTab) return
+    const hasErr = hasOutboxSettingsError()
+    const sumBadge = document.getElementById('conn-outbox-error-badge')
+    if (sumBadge) sumBadge.hidden = !hasErr
+    const tabBtn = document.getElementById('settings-tab-connection')
+    if (tabBtn) {
+      const hasWsErr = s.replyEnabled && (s.ws.phase === 'error' || Boolean(s.ws.lastError))
+      const shouldDot = !s.configured || hasWsErr || hasErr
+      const dot = tabBtn.querySelector('.tab-dot')
+      const sr = tabBtn.querySelector('.sr-only')
+      if (shouldDot && !dot) {
+        tabBtn.append(
+          el('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
+          el('span', { class: 'sr-only' }, tx('settingsTab.issueAria'))
+        )
+      } else if (!shouldDot && dot) {
+        dot.remove()
+        sr?.remove()
+      }
+    }
+  }
 
   const refreshControls = (): void => {
     const anyDirty = OUTBOX_FIELDS.some((f) => P.outboxDraft[f].dirty)
@@ -417,6 +412,7 @@ export function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
         node.hidden = err === null
       }
     }
+    syncConnectionDot()
   }
 
   const save = (): void => {
@@ -494,7 +490,7 @@ export function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
     requestRender()
   })
 
-  const scanBtn = el('button', {}, tx('conn.scanNow'))
+  const scanBtn = el('button', { type: 'button', 'data-focus': 'outbox:scan' }, tx('conn.scanNow'))
   scanBtn.disabled = P.busy
   scanBtn.addEventListener('click', () => {
     void runAction(async () => {
@@ -515,142 +511,172 @@ export function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
     })
   )
 
-  const card = el(
-    'section',
-    { class: 'card' },
-    header,
+  const nodes: HTMLElement[] = [
     ...fieldNodes,
     el('div', { class: 'row-between' }, el('div', { class: 'row' }, saveBtn, resetBtn), scanBtn),
     summary
-  )
+  ]
   if (outboxFeedback) {
-    card.append(el('div', { class: `banner ${outboxFeedback.tone}` }, outboxFeedback.text))
+    nodes.push(el('div', { class: `banner ${outboxFeedback.tone}` }, outboxFeedback.text))
   }
   refreshControls()
-  return card
+  return nodes
 }
 
-/**
- * Long connection status plus entry points back into the setup guide (the full permission and
- * event checklist lives in the guide's checks step).
- */
-export function renderSetupGuideCard(s: PluginStateSnapshot): HTMLElement {
-  const reconnectBtn = el('button', {}, tx('check.reconnect'))
+/** Card layout kept for the setup guide's Settings step. */
+export function renderOutboxSettingsCard(s: PluginStateSnapshot): HTMLElement {
+  const header = el(
+    'div',
+    { class: 'card-header' },
+    el('h2', { class: 'card-title' }, tx('settings.outboxTitle'))
+  )
+  return el('section', { class: 'card' }, header, ...buildOutboxSettingsForm(s, false))
+}
+
+function wsStatusInline(s: PluginStateSnapshot): HTMLElement {
+  const phase = s.ws.phase
+  const dotCls =
+    phase === 'connected'
+      ? 'status-dot ok'
+      : phase === 'error'
+        ? 'status-dot error'
+        : phase === 'connecting' || phase === 'reconnecting'
+          ? 'status-dot warn'
+          : 'status-dot off'
+  const label =
+    phase === 'connected'
+      ? tx('conn.stateConnected')
+      : phase === 'connecting'
+        ? tx('conn.stateConnecting')
+        : phase === 'reconnecting'
+          ? tx('conn.stateReconnecting', { n: s.ws.reconnectAttempt })
+          : phase === 'error'
+            ? tx('conn.stateError')
+            : phase === 'disabled'
+              ? tx('conn.stateDisabled')
+              : tx('conn.stateDisconnected')
+  return el('span', { class: 'status-inline' }, el('span', { class: dotCls, 'aria-hidden': 'true' }), label)
+}
+
+export function renderConnectionTab(s: PluginStateSnapshot): HTMLElement {
+  const wrap = el('div', { class: 'settings-tabpanel' })
+
+  // 1. Feishu app status
+  const appStatus = el(
+    'span',
+    { class: 'status-inline' },
+    el('span', { class: s.configured ? 'status-dot ok' : 'status-dot error', 'aria-hidden': 'true' }),
+    s.configured ? tx('status.connected') : tx('status.notConnected')
+  )
+  wrap.append(
+    el('div', { class: 'setting-row' }, el('span', { class: 'setting-row-text' }, tx('conn.appLabel')), appStatus)
+  )
+
+  // 2. Long connection status + Reconnect
+  const reconnectBtn = el('button', { type: 'button', 'data-focus': 'conn:reconnect' }, tx('conn.reconnectShort'))
   reconnectBtn.disabled = P.busy || !s.configured || !s.replyEnabled
   reconnectBtn.addEventListener('click', () => {
     void runAction(async () => {
       setState(await orca.plugin.request('ws.reconnect'))
-      P.feedback = { tone: 'success', text: tx('check.reconnected') }
+      setTabFeedback('connection', { tone: 'success', text: tx('check.reconnected') })
     })
   })
+  wrap.append(
+    el(
+      'div',
+      { class: 'setting-row' },
+      el('span', { class: 'setting-row-text' }, tx('conn.wsLabel')),
+      el('div', { class: 'setting-row-actions' }, wsStatusInline(s), reconnectBtn)
+    )
+  )
+  if (s.replyEnabled && s.ws.lastError) {
+    wrap.append(el('div', { class: 'banner warning panel-feedback' }, tx('check.lastWsError', { error: s.ws.lastError })))
+  }
 
-  const rerunBtn = el('button', { class: 'primary' }, tx('setupGuide.rerun'))
-  rerunBtn.disabled = P.busy
-  rerunBtn.addEventListener('click', () => {
-    void runAction(async () => {
-      setState(await orca.plugin.request('onboarding.restart'))
-    })
-  })
-
-  const checksBtn = el('button', {}, tx('setupGuide.openChecks'))
+  // 3. Permission checks
+  const checksBtn = el('button', { type: 'button', 'data-focus': 'conn:checks' }, tx('setupGuide.openChecks'))
   checksBtn.disabled = P.busy || !s.configured
   checksBtn.addEventListener('click', () => {
     void runAction(async () => {
       setState(await orca.plugin.request('onboarding.go', { step: 'checks' }))
     })
   })
-
-  const card = el(
-    'section',
-    { class: 'card' },
-    el('div', { class: 'card-header' }, el('h2', { class: 'card-title' }, tx('setupGuide.title')), wsBadge(s.ws)),
-    el('div', { class: 'muted' }, tx('setupGuide.desc')),
-    el(
-      'div',
-      { class: 'kv-grid' },
-      el('span', { class: 'muted' }, tx('check.lastEvent')),
-      el('span', {}, s.ws.lastEventAt ? formatTime(s.ws.lastEventAt) : tx('check.never')),
-      el('span', { class: 'muted' }, tx('check.connectedAt')),
-      el('span', {}, s.ws.lastConnectedAt ? formatTime(s.ws.lastConnectedAt) : '—')
-    ),
-    el('div', { class: 'row' }, rerunBtn, checksBtn, reconnectBtn)
+  wrap.append(
+    el('div', { class: 'setting-row' }, el('span', { class: 'setting-row-text' }, tx('conn.checksLabel')), checksBtn)
   )
-  if (s.ws.lastError) {
-    card.append(el('div', { class: 'banner warning' }, tx('check.lastWsError', { error: s.ws.lastError })))
-  }
-  return card
-}
 
-export function renderTestCard(s: PluginStateSnapshot): HTMLElement {
-  const triggerTest = (level: ReminderLevel, confirmed?: boolean) => {
+  // 4. Setup guide
+  const rerunBtn = el('button', { type: 'button', 'data-focus': 'conn:guide' }, tx('conn.rerunShort'))
+  rerunBtn.disabled = P.busy
+  rerunBtn.addEventListener('click', () => {
     void runAction(async () => {
-      phoneConfirmOpen = false
-      const { record } = await orca.plugin.request(
-        'notify.test',
-        buildTestRequestInput(level, confirmed)
-      )
-      const levelText = tx(`level.${level}`)
-      if (record.status === 'sent') {
-        P.feedback = { tone: 'success', text: tx('test.sent', { level: levelText }) }
-      } else if (record.status === 'partial') {
-        P.feedback = { tone: 'warning', text: record.error ?? tx('test.partial', { level: levelText }) }
-      } else {
-        P.feedback = { tone: 'error', text: record.error ?? tx('test.failed', { level: levelText }) }
-      }
-      setState(await orca.plugin.request('state.get'))
+      setState(await orca.plugin.request('onboarding.restart'))
     })
-  }
-
-  const normalBtn = el('button', { class: 'primary' }, tx('test.normal'))
-  normalBtn.disabled = P.busy || !s.configured
-  normalBtn.addEventListener('click', () => triggerTest('normal'))
-
-  const urgentBtn = el('button', { class: 'warning' }, tx('test.urgent'))
-  urgentBtn.disabled = P.busy || !s.configured
-  urgentBtn.addEventListener('click', () => triggerTest('urgent'))
-
-  const phoneBtn = el('button', { class: 'danger' }, tx('test.phone'))
-  phoneBtn.disabled = P.busy || !s.configured
-  phoneBtn.addEventListener('click', () => {
-    phoneConfirmOpen = true
-    requestRender()
   })
-
-  const card = el(
-    'section',
-    { class: 'card' },
-    el('h2', { class: 'card-title' }, tx('test.title')),
-    el('div', { class: 'row' }, normalBtn, urgentBtn, phoneBtn)
+  wrap.append(
+    el('div', { class: 'setting-row' }, el('span', { class: 'setting-row-text' }, tx('conn.guideLabel')), rerunBtn)
   )
 
-  if (phoneConfirmOpen) {
-    const confirmBtn = el('button', { class: 'danger' }, tx('test.confirmPhone'))
-    confirmBtn.disabled = P.busy
-    confirmBtn.addEventListener('click', () => triggerTest('phone', true))
+  // 5. App info & switch app (collapsed when connected, expanded automatically when disconnected)
+  const shouldOpenAppInfo = appInfoUserToggled ? appInfoOpen : !s.configured
+  const appInfoKv = el(
+    'div',
+    { class: 'kv-grid' },
+    el('span', { class: 'muted' }, tx('conn.domain')),
+    el('span', {}, s.domain === 'lark' ? tx('conn.domainLark') : tx('conn.domainFeishu')),
+    el('span', { class: 'muted' }, tx('conn.appId')),
+    el('span', { class: 'mono' }, s.appIdMasked || '—'),
+    el('span', { class: 'muted' }, tx('conn.appSecret')),
+    el('span', { class: 'muted' }, s.hasAppSecret ? tx('conn.secretStored') : tx('conn.notSet')),
+    el('span', { class: 'muted' }, tx('conn.recipient')),
+    el('span', { class: 'mono' }, s.recipientOpenId ? maskOpenId(s.recipientOpenId) : '—'),
+    el('span', { class: 'muted' }, tx('check.connectedAt')),
+    el('span', {}, s.ws.lastConnectedAt ? formatTime(s.ws.lastConnectedAt) : '—'),
+    el('span', { class: 'muted' }, tx('check.lastEvent')),
+    el('span', {}, s.ws.lastEventAt ? formatTime(s.ws.lastEventAt) : tx('check.never'))
+  )
+  const appErrBadge = !s.configured
+    ? el('span', { class: 'badge badge-danger' }, tx('status.notConnected'))
+    : null
+  const appInfoDetails = el(
+    'details',
+    { class: 'panel-details' },
+    el(
+      'summary',
+      { 'data-focus': 'conn:app-info-toggle' },
+      el('span', { class: 'summary-line' }, tx('conn.appInfoTitle'), appErrBadge)
+    ),
+    el('div', { class: 'details-body' }, appInfoKv, renderSetupCard(s, true))
+  ) as HTMLDetailsElement
+  appInfoDetails.open = shouldOpenAppInfo
+  appInfoDetails.addEventListener('toggle', () => {
+    appInfoUserToggled = true
+    appInfoOpen = appInfoDetails.open
+  })
+  wrap.append(appInfoDetails)
 
-    const cancelConfirmBtn = el('button', {}, tx('common.cancel'))
-    cancelConfirmBtn.addEventListener('click', () => {
-      phoneConfirmOpen = false
-      requestRender()
-    })
+  // 6. Outbox & cleanup (default collapsed)
+  const outboxErrBadge = el(
+    'span',
+    { id: 'conn-outbox-error-badge', class: 'badge badge-danger' },
+    tx('settings.sectionHasError')
+  )
+  outboxErrBadge.hidden = !hasOutboxSettingsError()
+  const outboxDetails = el(
+    'details',
+    { class: 'panel-details' },
+    el(
+      'summary',
+      { 'data-focus': 'conn:outbox-toggle' },
+      el('span', { class: 'summary-line' }, tx('settings.outboxTitle'), outboxErrBadge)
+    ),
+    el('div', { class: 'details-body' }, ...buildOutboxSettingsForm(s, true))
+  ) as HTMLDetailsElement
+  outboxDetails.open = outboxSettingsOpen
+  outboxDetails.addEventListener('toggle', () => {
+    outboxSettingsOpen = outboxDetails.open
+  })
+  wrap.append(outboxDetails)
 
-    card.append(
-      el(
-        'div',
-        { class: 'confirm-box' },
-        el(
-          'div',
-          {},
-          tx('test.phoneWarning')
-        ),
-        el('div', { class: 'row' }, confirmBtn, cancelConfirmBtn)
-      )
-    )
-  }
-
-  if (P.feedback) {
-    card.append(el('div', { class: `banner ${P.feedback.tone}` }, P.feedback.text))
-  }
-
-  return card
+  return wrap
 }

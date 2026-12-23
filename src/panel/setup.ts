@@ -2,7 +2,7 @@
 import type { FeishuDomain, PluginStateSnapshot, QrSessionState } from '../shared/protocol'
 import { REQUIRED_CALLBACKS, REQUIRED_TENANT_EVENTS, REQUIRED_TENANT_SCOPES } from '../shared/feishu-app'
 import { buildManualConfigInput } from './requests'
-import { P, el, formatRemaining, requestRender, runAction, setState, tx } from './core'
+import { P, el, formatRemaining, requestRender, runAction, setState, setTabFeedback, tx } from './core'
 
 let setupTab: 'qr' | 'manual' = 'qr'
 let selectedQrDomain: FeishuDomain = 'feishu'
@@ -54,7 +54,8 @@ export function renderQrTab(qr: QrSessionState): HTMLElement {
   startBtn.disabled = P.busy
   startBtn.addEventListener('click', () => {
     void runAction(async () => {
-      P.feedback = null
+      if (P.state?.onboarding.record.status === 'active') P.feedback = null
+      else setTabFeedback('connection', null)
       const nextQr = await orca.plugin.request('qr.start', { domain: selectedQrDomain })
       if (P.state) P.state = { ...P.state, qr: nextQr }
     })
@@ -133,6 +134,7 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
 
   const appIdInput = el('input', {
     type: 'text',
+    'data-draft': 'manualAppId',
     placeholder: s.appIdMasked ? tx('manual.currentAppId', { id: s.appIdMasked }) : 'cli_xxxxxxxxxxxxxxxx',
     autocomplete: 'off'
   })
@@ -143,6 +145,7 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
 
   const appSecretInput = el('input', {
     type: 'password',
+    'data-draft': 'manualAppSecret',
     placeholder: s.hasAppSecret ? tx('manual.secretSaved') : tx('manual.secretEnter'),
     autocomplete: 'new-password'
   })
@@ -153,6 +156,7 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
 
   const recipientInput = el('input', {
     type: 'text',
+    'data-draft': 'manualRecipientOpenId',
     placeholder: 'ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
     autocomplete: 'off'
   })
@@ -161,17 +165,19 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
     manualDraft.recipientOpenId = recipientInput.value
   })
 
-  const saveBtn = el('button', { class: 'primary' }, tx('manual.save'))
+  const saveBtn = el('button', { type: 'button', class: 'primary', 'data-focus': 'manual:save' }, tx('manual.save'))
   saveBtn.disabled = P.busy
   saveBtn.addEventListener('click', () => {
     void runAction(async () => {
       setState(await orca.plugin.request('config.saveManual', buildManualConfigInput(manualDraft)))
       manualDraft.appSecret = ''
-      P.feedback = { tone: 'success', text: tx('manual.saved') }
+      const fb = { tone: 'success' as const, text: tx('manual.saved') }
+      if (P.state?.onboarding.record.status === 'active') P.feedback = fb
+      else setTabFeedback('connection', fb)
     })
   })
 
-  const clearBtn = el('button', { class: 'danger' }, tx('manual.disconnect'))
+  const clearBtn = el('button', { type: 'button', class: 'danger', 'data-focus': 'manual:disconnect' }, tx('manual.disconnect'))
   clearBtn.disabled = P.busy || (!s.configured && !s.hasAppSecret)
   clearBtn.addEventListener('click', () => {
     void runAction(async () => {
@@ -179,7 +185,9 @@ export function renderManualTab(s: PluginStateSnapshot): HTMLElement {
       manualDraft.appId = ''
       manualDraft.appSecret = ''
       manualDraft.recipientOpenId = ''
-      P.feedback = { tone: 'warning', text: tx('manual.disconnected') }
+      const fb = { tone: 'warning' as const, text: tx('manual.disconnected') }
+      if (P.state?.onboarding.record.status === 'active') P.feedback = fb
+      else setTabFeedback('connection', fb)
     })
   })
 
@@ -216,13 +224,13 @@ export function consoleUrl(s: PluginStateSnapshot, page: '' | 'auth' | 'event' |
 
 /** QR / manual app setup. `embedded` drops the card chrome for use inside the setup guide. */
 export function renderSetupCard(s: PluginStateSnapshot, embedded = false): HTMLElement {
-  const qrTabBtn = el('button', { class: setupTab === 'qr' ? 'tab active' : 'tab' }, tx('setup.qrTab'))
+  const qrTabBtn = el('button', { type: 'button', class: setupTab === 'qr' ? 'tab active' : 'tab', 'data-focus': 'setup:tab-qr' }, tx('setup.qrTab'))
   qrTabBtn.addEventListener('click', () => {
     setupTab = 'qr'
     requestRender()
   })
 
-  const manualTabBtn = el('button', { class: setupTab === 'manual' ? 'tab active' : 'tab' }, tx('setup.manualTab'))
+  const manualTabBtn = el('button', { type: 'button', class: setupTab === 'manual' ? 'tab active' : 'tab', 'data-focus': 'setup:tab-manual' }, tx('setup.manualTab'))
   manualTabBtn.addEventListener('click', () => {
     setupTab = 'manual'
     requestRender()

@@ -18,12 +18,8 @@ import {
   type MainTab
 } from './core'
 import { renderCompactStatusStrip, renderHistoryCard, renderReplyHistoryCard } from './records'
-import {
-  renderGeneralTab,
-  renderOutboxSettingsCard,
-  renderSetupGuideCard
-} from './settings'
-import { renderSetupCard, setQrDomain, syncCountdownTimer } from './setup'
+import { hasOutboxSettingsError, renderConnectionTab, renderGeneralTab } from './settings'
+import { setQrDomain, syncCountdownTimer } from './setup'
 import { hasRouteDraftError, renderGroupsTab } from './routes'
 import { hasOutboxDraftError, renderOutboxesTab } from './outboxes'
 import { renderGuide } from './guide'
@@ -127,7 +123,7 @@ function renderSettingsBody(s: PluginStateSnapshot): HTMLElement {
   } else if (tab === 'outboxes') {
     panel.append(renderOutboxesTab(s))
   } else {
-    panel.append(renderSetupGuideCard(s), renderOutboxSettingsCard(s), renderSetupCard(s))
+    panel.append(renderConnectionTab(s))
   }
   const fb = renderFeedbackBanner(P.tabFeedback[tab])
   if (fb) panel.append(fb)
@@ -200,7 +196,8 @@ function render(): void {
   } else {
     const issues = computeSettingsTabIssues(P.state, {
       routeNameBad: hasRouteDraftError(),
-      outboxIdBad: hasOutboxDraftError()
+      outboxIdBad: hasOutboxDraftError(),
+      outboxSettingsError: hasOutboxSettingsError()
     })
     container.append(renderSettingsSubTabs(issues), renderSettingsBody(P.state))
   }
