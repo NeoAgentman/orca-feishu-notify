@@ -1,19 +1,36 @@
 // Panel -> worker request handlers (see `PluginRequests` in shared/protocol.ts).
+import { resolve } from 'node:path'
 import type { FeishuClient } from '../feishu/client'
 import type { QrAuthManager } from '../feishu/qr-auth'
 import { normalizeLanguageSetting } from '../i18n'
 import type { NeedsYouPoller } from '../needs-you/poller'
 import type { OnboardingService } from '../onboarding/service'
+import { expandHomeDir } from '../outbox/scan'
 import type { OutboxService } from '../outbox/service'
 import type {
   FeishuDomain,
   ManualConfigInput,
+  OutboxConfig,
   OutboxSettingsInput,
   PluginStateSnapshot,
   ReminderLevel,
   SendTestInput,
   SendTestOutput
 } from '../shared/protocol'
+import {
+  MAX_OUTBOXES,
+  MAX_OUTBOX_DIR_LENGTH,
+  MAX_OUTBOX_LABEL_LENGTH,
+  isValidDmMode,
+  isValidOutboxId,
+  isValidReminderLevel,
+  normalizeAllowedRoutes,
+  normalizeCategories,
+  normalizeOutboxId,
+  parseOutboxes,
+  removeOutbox,
+  upsertOutbox
+} from '../shared/outboxes'
 import { MAX_ROUTES, isValidRouteName, normalizeRouteName, parseRoutes, removeRoute, upsertRoute } from '../shared/routes'
 import { SECRET_KEYS, STORAGE_KEYS, normalizeBotList } from '../store/store'
 import type { WorkerContext } from './context'
@@ -173,6 +190,68 @@ export function registerPanelHandlers(s: WorkerServices): void {
   handle('routes.delete', async (input) => {
     const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
     await orca.storage.set(STORAGE_KEYS.routes, removeRoute(routes, trimmed(input?.name)))
+    await s.publishRoutes()
+    return ctx.broadcast()
+  })
+
+  // Per-sender outboxes and permissions
+  handle('outboxes.save', async (input: OutboxConfig) => {
+    await s.refreshLang()
+    const t = ctx.t()
+    const id = normalizeOutboxId(input?.id)
+    const dir = trimmed(input?.dir)
+    if (!isValidOutboxId(id)) throw new Error(t('outboxes.err.id'))
+    if (!dir) throw new Error(t('outboxes.err.dir'))
+    if (dir.length > MAX_OUTBOX_DIR_LENGTH) throw new Error(t('settings.err.tooLong'))
+    if (!isValidDmMode(input?.dmMode)) throw new Error(t('outboxes.err.dmMode'))
+    if (!isValidReminderLevel(input?.maxLevel)) throw new Error(t('outboxes.err.maxLevel'))
+
+    const dirKey = (p: string) => {
+      const full = resolve(expandHomeDir(p))
+      return process.platform === 'win32' ? full.toLowerCase() : full
+    }
+    const targetKey = dirKey(dir)
+    const [{ outboxDir }, rawOutboxes] = await Promise.all([
+      ctx.readSettings(),
+      orca.storage.get(STORAGE_KEYS.outboxes)
+    ])
+    if (targetKey === dirKey(outboxDir)) throw new Error(t('outboxes.err.dirSameAsLegacy'))
+
+    const outboxes = parseOutboxes(rawOutboxes)
+    if (!outboxes.some((o) => o.id === id) && outboxes.length >= MAX_OUTBOXES) {
+      throw new Error(t('outboxes.err.tooMany', { n: MAX_OUTBOXES }))
+    }
+    const dup = outboxes.find((o) => o.id !== id && dirKey(o.dir) === targetKey)
+    if (dup) throw new Error(t('outboxes.err.dirDuplicate', { other: dup.label || dup.id }))
+
+    const label = trimmed(input?.label).slice(0, MAX_OUTBOX_LABEL_LENGTH) || id
+    const entry: OutboxConfig = {
+      id,
+      label,
+      dir,
+      enabled: input?.enabled !== false,
+      dmMode: input.dmMode,
+      dmCategories: normalizeCategories(input?.dmCategories),
+      allowedRoutes: normalizeAllowedRoutes(input?.allowedRoutes),
+      maxLevel: input.maxLevel
+    }
+    await orca.storage.set(STORAGE_KEYS.outboxes, upsertOutbox(outboxes, entry))
+    await s.outbox.syncWatch()
+    await s.publishRoutes()
+    if (entry.enabled && !s.disableTimers) void s.outbox.scanNow()
+    return ctx.broadcast()
+  })
+
+  handle('outboxes.delete', async (input) => {
+    const outboxes = parseOutboxes(await orca.storage.get(STORAGE_KEYS.outboxes))
+    await orca.storage.set(STORAGE_KEYS.outboxes, removeOutbox(outboxes, trimmed(input?.id)))
+    await s.outbox.syncWatch()
+    return ctx.broadcast()
+  })
+
+  handle('outboxes.setLegacyEnabled', async (input) => {
+    await orca.storage.set(STORAGE_KEYS.legacyOutboxDisabled, input?.enabled !== true)
+    await s.outbox.syncWatch()
     await s.publishRoutes()
     return ctx.broadcast()
   })

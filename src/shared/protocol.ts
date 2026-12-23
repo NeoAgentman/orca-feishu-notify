@@ -289,6 +289,10 @@ export type PluginStateSnapshot = {
   onboarding: OnboardingSnapshot
   /** Configured reminder routes (`--to <name>` -> group chat). */
   routes: RouteConfig[]
+  /** Configured per-sender outboxes and their permissions. */
+  outboxes: OutboxConfig[]
+  /** Whether the legacy shared `outboxDir` is still watched (default true). */
+  legacyOutboxEnabled: boolean
   chatList: ChatListState
 }
 
@@ -360,6 +364,9 @@ declare module 'orca' {
     'routes.save': { input: RouteConfig; output: PluginStateSnapshot }
     'routes.delete': { input: { name: string }; output: PluginStateSnapshot }
     'routes.test': { input: { name: string }; output: SendTestOutput }
+    'outboxes.save': { input: OutboxConfig; output: PluginStateSnapshot }
+    'outboxes.delete': { input: { id: string }; output: PluginStateSnapshot }
+    'outboxes.setLegacyEnabled': { input: { enabled: boolean }; output: PluginStateSnapshot }
     'skill.status': { output: SkillSnapshot }
     'skill.install': { input: { botId: string; overwrite?: boolean }; output: SkillSnapshot }
     'skill.diff': { input: { botId: string }; output: SkillDiff }

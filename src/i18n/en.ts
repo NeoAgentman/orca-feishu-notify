@@ -419,6 +419,13 @@ export const en = {
   'outbox.reject.fallbackDenied': 'Route "{route}" failed ({reason}); direct-chat fallback is not allowed for this outbox.',
   'outbox.reject.urgentDmDenied': 'Urgent buzz via direct message is not allowed for this outbox.',
   'outbox.downgradedNotice': 'Downgraded from {from} to {to} by outbox policy.',
+  'outboxes.err.id': 'Outbox id uses lower-case letters, digits and hyphens (for example bot-a), up to 32 characters.',
+  'outboxes.err.dir': 'Enter an outbox folder path.',
+  'outboxes.err.dmMode': 'Invalid direct-message policy.',
+  'outboxes.err.maxLevel': 'Invalid max level: expected normal, urgent, or phone.',
+  'outboxes.err.dirSameAsLegacy': 'This folder is already used as the legacy shared outbox.',
+  'outboxes.err.dirDuplicate': 'This folder is already used by outbox "{other}".',
+  'outboxes.err.tooMany': 'At most {n} outboxes are supported.',
   'outbox.malformed': 'Malformed JSON: {error}',
   'outbox.deliveryFailed': 'Delivery failed',
 

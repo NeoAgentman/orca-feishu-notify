@@ -10,6 +10,7 @@ import type {
   QrSessionState,
   WsStatusSnapshot
 } from './shared/protocol'
+import { filterAllowedRoutes, parseOutboxes } from './shared/outboxes'
 import { parseRoutes, refreshRouteChatNames } from './shared/routes'
 import { PLUGIN_VERSION } from './shared/version'
 import { FeishuClient, maskAppId } from './feishu/client'
@@ -191,8 +192,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     routeIndexChain = routeIndexChain.then(async () => {
       if (disposed) return
       try {
-        const [{ outboxDir }, raw] = await Promise.all([ctx.readSettings(), orca.storage.get(STORAGE_KEYS.routes)])
-        await writeRouteIndex(outboxDir, buildRouteIndex(parseRoutes(raw), nowFn()))
+        const [{ outboxDir }, rawRoutes, rawOutboxes, rawLegacyDisabled] = await Promise.all([
+          ctx.readSettings(),
+          orca.storage.get(STORAGE_KEYS.routes),
+          orca.storage.get(STORAGE_KEYS.outboxes),
+          orca.storage.get(STORAGE_KEYS.legacyOutboxDisabled)
+        ])
+        const routes = parseRoutes(rawRoutes)
+        const now = nowFn()
+        if (rawLegacyDisabled !== true) {
+          await writeRouteIndex(outboxDir, buildRouteIndex(routes, now))
+        }
+        for (const outbox of parseOutboxes(rawOutboxes)) {
+          if (!outbox.enabled) continue
+          await writeRouteIndex(outbox.dir, buildRouteIndex(filterAllowedRoutes(routes, outbox), now))
+        }
       } catch (err) {
         log(`[routes] Cannot write the route list for the CLI: ${errorMessage(err)}`)
       }
@@ -321,14 +335,17 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function buildSnapshot(): Promise<PluginStateSnapshot> {
     await refreshLang()
-    const [credInfo, settings, selectedBots, rawHistory, rawReplyHistory, rawRoutes] = await Promise.all([
-      ctx.readCredentials(),
-      ctx.readSettings(),
-      readSelectedBots(),
-      orca.storage.get(STORAGE_KEYS.history),
-      orca.storage.get(STORAGE_KEYS.replyHistory),
-      orca.storage.get(STORAGE_KEYS.routes)
-    ])
+    const [credInfo, settings, selectedBots, rawHistory, rawReplyHistory, rawRoutes, rawOutboxes, rawLegacyDisabled] =
+      await Promise.all([
+        ctx.readCredentials(),
+        ctx.readSettings(),
+        readSelectedBots(),
+        orca.storage.get(STORAGE_KEYS.history),
+        orca.storage.get(STORAGE_KEYS.replyHistory),
+        orca.storage.get(STORAGE_KEYS.routes),
+        orca.storage.get(STORAGE_KEYS.outboxes),
+        orca.storage.get(STORAGE_KEYS.legacyOutboxDisabled)
+      ])
     return {
       version: PLUGIN_VERSION,
       configured: Boolean(credInfo.creds),
@@ -353,6 +370,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       replyHistory: parseReplyHistory(rawReplyHistory),
       onboarding: await onboarding.snapshot(Boolean(credInfo.creds), settings.replyEnabled),
       routes: parseRoutes(rawRoutes),
+      outboxes: parseOutboxes(rawOutboxes),
+      legacyOutboxEnabled: rawLegacyDisabled !== true,
       chatList: { ...chatList, chats: [...chatList.chats] }
     }
   }

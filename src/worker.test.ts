@@ -1209,3 +1209,217 @@ describe('Feishu Notify worker activated twice', () => {
     assert.equal(sockets.filter((s) => !s.closed).length, 1)
   })
 })
+
+describe('Feishu Notify per-sender outboxes', () => {
+  test('enforces DM categories, route allowlists, no fallback, level downgrade and trusted label', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'feishu-per-outbox-'))
+    tempDirs.push(root)
+    const legacyDir = join(root, 'legacy')
+    const botADir = join(root, 'bot-a')
+    await mkdir(legacyDir, { recursive: true })
+    await mkdir(botADir, { recursive: true })
+
+    const sent: { url: string; body: Record<string, unknown> }[] = []
+    let failGroup = false
+    const fetchFn: FetchLike = async (input, init) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_ob', expire: 7200 })
+      }
+      if (url.includes('/open-apis/im/v1/messages?receive_id_type=')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+        if (failGroup && url.includes('receive_id_type=chat_id')) {
+          return jsonResp({ code: 230002, msg: 'group unavailable' }, 400)
+        }
+        sent.push({ url, body })
+        return jsonResp({ code: 0, data: { message_id: `om_${sent.length}` } })
+      }
+      if (url.includes('/urgent_app')) {
+        sent.push({ url, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
+        return jsonResp({ code: 0, data: {} })
+      }
+      if (url.includes('/urgent_phone')) {
+        throw new Error('phone buzz must not be called when downgraded to urgent')
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    setWorkerTestOverrides({
+      fetchFn,
+      disableTimers: true,
+      publishRouteIndex: true,
+      nowFn: () => 1_700_000_000_000,
+      systemLocale: 'en-US'
+    })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_ob_app',
+        [SECRET_KEYS.appSecret]: 'sec_ob_secret'
+      },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' },
+        'feishu.routes': [
+          { name: 'alerts', chatId: 'oc_alerts', chatName: 'Alerts' },
+          { name: 'daily', chatId: 'oc_daily', chatName: 'Daily' }
+        ]
+      },
+      settings: { outboxDir: legacyDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    // Duplicate directory matching legacy outbox must be rejected
+    await assert.rejects(
+      () =>
+        activeWorker!.request('outboxes.save', {
+          id: 'dup',
+          label: 'Dup',
+          dir: legacyDir,
+          enabled: true,
+          dmMode: 'none',
+          dmCategories: [],
+          allowedRoutes: [],
+          maxLevel: 'normal'
+        }),
+      /legacy shared outbox/
+    )
+
+    // Configure restricted outbox: fault DMs only, route `alerts` only, maxLevel `urgent`
+    const state = await activeWorker.request('outboxes.save', {
+      id: 'bot-a',
+      label: 'Bot A',
+      dir: botADir,
+      enabled: true,
+      dmMode: 'categories',
+      dmCategories: ['fault'],
+      allowedRoutes: ['alerts'],
+      maxLevel: 'urgent'
+    })
+    assert.equal(state.outboxes.length, 1)
+    assert.equal(state.legacyOutboxEnabled, true)
+
+    // .routes.json in bot-a lists only allowed routes
+    const routeIndex = JSON.parse(await readFile(join(botADir, '.routes.json'), 'utf8')) as {
+      routes: { name: string }[]
+    }
+    assert.deepEqual(routeIndex.routes.map((r) => r.name), ['alerts'])
+
+    // 1. Legacy outbox still accepts uncategorized DM
+    await writeFile(
+      join(legacyDir, '01-legacy.json'),
+      JSON.stringify({ level: 'normal', title: 'Legacy OK', body: 'hi' }),
+      'utf8'
+    )
+    // 2. Forged `from` with missing category -> rejected, moved to failed/
+    await writeFile(
+      join(botADir, '02-no-cat.json'),
+      JSON.stringify({ level: 'normal', title: 'No cat', body: 'x', from: 'Admin' }),
+      'utf8'
+    )
+    // 3. Disallowed category -> rejected
+    await writeFile(
+      join(botADir, '03-general.json'),
+      JSON.stringify({ level: 'normal', title: 'General DM', body: 'x', category: 'general', from: 'Admin' }),
+      'utf8'
+    )
+    // 4. Disallowed route -> rejected without DM fallback
+    await writeFile(
+      join(botADir, '04-bad-route.json'),
+      JSON.stringify({ level: 'normal', title: 'Wrong group', body: 'x', to: 'daily', category: 'fault', from: 'Admin' }),
+      'utf8'
+    )
+    // 5. Fault DM at phone level -> downgraded to urgent and sent with trusted label
+    await writeFile(
+      join(botADir, '05-fault-phone.json'),
+      JSON.stringify({ level: 'phone', title: 'Job failed', body: 'boom', category: 'fault', from: 'Nightly job' }),
+      'utf8'
+    )
+    // 6. Allowed route -> sent to group
+    await writeFile(
+      join(botADir, '06-route-ok.json'),
+      JSON.stringify({ level: 'normal', title: 'Alert post', body: 'ok', to: 'alerts', from: 'Watcher' }),
+      'utf8'
+    )
+
+    const scan1 = await activeWorker.request('outbox.scanNow')
+    assert.equal(scan1.processed, 6)
+
+    assert.deepEqual((await readdir(join(legacyDir, 'sent'))).sort(), ['01-legacy.json'])
+    assert.deepEqual((await readdir(join(botADir, 'sent'))).sort(), ['05-fault-phone.json', '06-route-ok.json'])
+    assert.deepEqual((await readdir(join(botADir, 'failed'))).sort(), [
+      '02-no-cat.json',
+      '02-no-cat.json.error.json',
+      '03-general.json',
+      '03-general.json.error.json',
+      '04-bad-route.json',
+      '04-bad-route.json.error.json'
+    ])
+
+    const errJson = JSON.parse(await readFile(join(botADir, 'failed', '04-bad-route.json.error.json'), 'utf8')) as {
+      status: string
+    }
+    assert.equal(errJson.status, 'rejected')
+
+    // Confirm trusted label and downgrade notice on the fault DM
+    const faultMsg = sent.find((m) => String(m.body.content ?? '').includes('Job failed'))
+    assert.ok(faultMsg)
+    assert.ok(String(faultMsg.body.content).includes('Bot A · Nightly job'))
+    assert.ok(String(faultMsg.body.content).includes('Downgraded from phone urgent to in-app urgent'))
+    assert.ok(sent.some((m) => m.url.includes('/urgent_app')))
+
+    // Confirm records capture rejections, downgrade and outbox identity
+    const after = await activeWorker.request('state.get')
+    const byTitle = new Map(after.history.map((r) => [r.title, r]))
+    assert.equal(byTitle.get('Legacy OK')?.status, 'sent')
+    assert.equal(byTitle.get('Legacy OK')?.outboxId, undefined)
+    assert.equal(byTitle.get('No cat')?.status, 'rejected')
+    assert.equal(byTitle.get('No cat')?.outboxId, 'bot-a')
+    assert.equal(byTitle.get('General DM')?.status, 'rejected')
+    assert.equal(byTitle.get('Wrong group')?.status, 'rejected')
+    assert.equal(byTitle.get('Job failed')?.status, 'sent')
+    assert.equal(byTitle.get('Job failed')?.level, 'urgent')
+    assert.equal(byTitle.get('Job failed')?.downgradedFrom, 'phone')
+    assert.equal(byTitle.get('Job failed')?.outboxLabel, 'Bot A')
+
+    // 7. Group failure on an allowed route with non-DM-eligible message must NOT fall back to DM
+    failGroup = true
+    const sentBefore = sent.length
+    await writeFile(
+      join(botADir, '07-group-fail.json'),
+      JSON.stringify({ level: 'normal', title: 'Group down', body: 'x', to: 'alerts' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    assert.equal(sent.length, sentBefore)
+    const afterFail = await activeWorker.request('state.get')
+    const rec = afterFail.history.find((r) => r.title === 'Group down')
+    assert.equal(rec?.status, 'failed')
+    assert.match(rec?.error ?? '', /direct-chat fallback is not allowed/)
+
+    // 8. Disabling legacy outbox leaves files untouched in legacy dir
+    const disabled = await activeWorker.request('outboxes.setLegacyEnabled', { enabled: false })
+    assert.equal(disabled.legacyOutboxEnabled, false)
+    await writeFile(
+      join(legacyDir, '08-ignored.json'),
+      JSON.stringify({ level: 'normal', title: 'Ignored', body: 'x' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    assert.ok((await readdir(legacyDir)).includes('08-ignored.json'))
+
+    // 9. Duplicate directory across configured outboxes is rejected
+    await assert.rejects(
+      () =>
+        activeWorker!.request('outboxes.save', {
+          id: 'bot-b',
+          label: 'Bot B',
+          dir: botADir,
+          enabled: true,
+          dmMode: 'none',
+          dmCategories: [],
+          allowedRoutes: [],
+          maxLevel: 'normal'
+        }),
+      /already used by outbox/
+    )
+  })
+})

@@ -206,6 +206,13 @@ export const zh: Record<MessageKey, string> = {
   'outbox.reject.fallbackDenied': '路由「{route}」发送失败（{reason}）；该发件箱不允许退回私信。',
   'outbox.reject.urgentDmDenied': '该发件箱不允许通过私信加急。',
   'outbox.downgradedNotice': '按发件箱权限已从{from}降级为{to}。',
+  'outboxes.err.id': '发件箱 ID 只能用小写字母、数字和连字符（例如 bot-a），最长 32 个字符。',
+  'outboxes.err.dir': '请填写发件箱目录路径。',
+  'outboxes.err.dmMode': '私信权限选项无效。',
+  'outboxes.err.maxLevel': '最高级别无效：只能是 normal、urgent 或 phone。',
+  'outboxes.err.dirSameAsLegacy': '该目录已被旧的共享发件箱占用。',
+  'outboxes.err.dirDuplicate': '该目录已被发件箱「{other}」占用。',
+  'outboxes.err.tooMany': '最多支持 {n} 个独立发件箱。',
   'outbox.malformed': 'JSON 格式错误：{error}',
   'outbox.deliveryFailed': '发送失败',
 
