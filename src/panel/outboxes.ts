@@ -8,8 +8,8 @@ import {
   isValidOutboxId,
   normalizeOutboxId
 } from '../shared/outboxes'
-import { P, el, runAction, setState, setTabFeedback, tx } from './core'
-import { hasStaleRoutes } from './view-state'
+import { P, el, runAction, setState, setTabFeedback, syncSettingsTabDot, tx } from './core'
+import { computeSettingsTabIssues, hasStaleRoutes } from './view-state'
 
 let draftId = ''
 let draftLabel = ''
@@ -263,22 +263,7 @@ export function renderOutboxesTab(s: PluginStateSnapshot): HTMLElement {
     const bad = hasOutboxDraftError()
     const sumBadge = document.getElementById('outboxes-add-error-badge')
     if (sumBadge) sumBadge.hidden = !bad
-    const tabBtn = document.getElementById('settings-tab-outboxes')
-    if (tabBtn) {
-      const hasPersistent = s.outboxes.some((o) => hasStaleRoutes(o, s.routes))
-      const shouldDot = bad || hasPersistent
-      const dot = tabBtn.querySelector('.tab-dot')
-      const sr = tabBtn.querySelector('.sr-only')
-      if (shouldDot && !dot) {
-        tabBtn.append(
-          el('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
-          el('span', { class: 'sr-only' }, tx('settingsTab.issueAria'))
-        )
-      } else if (!shouldDot && dot) {
-        dot.remove()
-        sr?.remove()
-      }
-    }
+    syncSettingsTabDot('outboxes', computeSettingsTabIssues(s, { outboxIdBad: bad }).outboxes)
   }
 
   idInput.addEventListener('input', () => {

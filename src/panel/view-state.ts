@@ -91,7 +91,14 @@ export function isRouteMissingGroup(s: Pick<PluginStateSnapshot, 'chatList'>, ro
 export function computeSettingsTabIssues(
   s: Pick<
     PluginStateSnapshot,
-    'configured' | 'replyEnabled' | 'ws' | 'needsYouLastError' | 'chatList' | 'routes' | 'outboxes'
+    | 'configured'
+    | 'needsYouEnabled'
+    | 'replyEnabled'
+    | 'ws'
+    | 'needsYouLastError'
+    | 'chatList'
+    | 'routes'
+    | 'outboxes'
   >,
   draft: SettingsDraftIssues = {}
 ): Record<SettingsTab, boolean> {
@@ -102,14 +109,14 @@ export function computeSettingsTabIssues(
     Boolean(draft.routeNameBad)
 
   const hasOutboxIssue =
-    s.outboxes.some((o) => hasStaleRoutes(o, s.routes)) ||
+    s.outboxes.some((o) => o.enabled && hasStaleRoutes(o, s.routes)) ||
     Boolean(draft.outboxIdBad)
 
   const hasWsError = s.replyEnabled && (s.ws.phase === 'error' || Boolean(s.ws.lastError))
   const hasConnectionIssue = !s.configured || hasWsError || Boolean(draft.outboxSettingsError)
 
   return {
-    general: Boolean(s.needsYouLastError),
+    general: s.needsYouEnabled && Boolean(s.needsYouLastError),
     groups: hasGroupIssue,
     outboxes: hasOutboxIssue,
     connection: hasConnectionIssue

@@ -2,8 +2,8 @@
 // a group, send a test reminder through a route, and delete routes.
 import type { PluginStateSnapshot } from '../shared/protocol'
 import { isValidRouteName, normalizeRouteName } from '../shared/routes'
-import { P, el, formatTime, openExternalUrl, runAction, setState, setTabFeedback, tx, type Feedback } from './core'
-import { isRouteMissingGroup } from './view-state'
+import { P, el, formatTime, openExternalUrl, requestRender, runAction, setState, setTabFeedback, syncSettingsTabDot, tx, type Feedback } from './core'
+import { computeSettingsTabIssues, isRouteMissingGroup } from './view-state'
 import { consoleUrl } from './setup'
 
 let draftName = ''
@@ -24,11 +24,25 @@ function refreshChats(): void {
   })
 }
 
-function maybeAutoLoad(s: PluginStateSnapshot): void {
-  if (!autoLoaded && s.configured && !s.chatList.loadedAt && !s.chatList.error && !P.busy) {
-    autoLoaded = true
-    queueMicrotask(refreshChats)
-  }
+/** Loads the bot's group list once silently (no global busy lock) so the Groups red dot stays accurate. */
+export function maybeAutoLoadChats(s: PluginStateSnapshot): void {
+  if (autoLoaded || !s.configured || s.chatList.loadedAt || s.chatList.error) return
+  autoLoaded = true
+  queueMicrotask(() => {
+    void orca.plugin
+      .request('chats.refresh')
+      .then((next) => {
+        setState(next)
+        requestRender()
+      })
+      .catch((err: unknown) => {
+        setTabFeedback('groups', {
+          tone: 'error',
+          text: err instanceof Error ? err.message : String(err)
+        })
+        requestRender()
+      })
+  })
 }
 
 function renderStatusBanners(s: PluginStateSnapshot): HTMLElement[] {
@@ -92,25 +106,9 @@ function renderAddRouteForm(s: PluginStateSnapshot, inTab: boolean): HTMLElement
   nameInput.addEventListener('input', () => {
     draftName = nameInput.value
     refreshControls()
-    const tabBtn = document.getElementById('settings-tab-groups')
-    if (tabBtn && inTab) {
+    if (inTab) {
       const bad = hasRouteDraftError()
-      const hasPersistent =
-        Boolean(s.chatList.missingScope) ||
-        Boolean(s.chatList.error) ||
-        s.routes.some((r) => isRouteMissingGroup(s, r))
-      const shouldDot = bad || hasPersistent
-      let dot = tabBtn.querySelector('.tab-dot')
-      let sr = tabBtn.querySelector('.sr-only')
-      if (shouldDot && !dot) {
-        tabBtn.append(
-          el('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
-          el('span', { class: 'sr-only' }, tx('settingsTab.issueAria'))
-        )
-      } else if (!shouldDot && dot) {
-        dot.remove()
-        sr?.remove()
-      }
+      syncSettingsTabDot('groups', computeSettingsTabIssues(s, { routeNameBad: bad }).groups)
       const sumBadge = document.getElementById('groups-add-error-badge')
       if (sumBadge) sumBadge.hidden = !bad
     }
@@ -173,7 +171,7 @@ function renderRouteActions(route: PluginStateSnapshot['routes'][number], inTab:
 }
 
 export function renderGroupsTab(s: PluginStateSnapshot): HTMLElement {
-  maybeAutoLoad(s)
+  maybeAutoLoadChats(s)
   const wrap = el('div', { class: 'settings-tabpanel' })
 
   const refreshBtn = el('button', { type: 'button', 'data-focus': 'groups:refresh' }, tx('groups.refresh'))
@@ -247,7 +245,7 @@ export function renderGroupsTab(s: PluginStateSnapshot): HTMLElement {
 
 /** Card layout kept for the setup guide's Groups step. */
 export function renderRoutesCard(s: PluginStateSnapshot): HTMLElement {
-  maybeAutoLoad(s)
+  maybeAutoLoadChats(s)
 
   const refreshBtn = el('button', { type: 'button' }, tx('routes.refresh'))
   refreshBtn.disabled = P.busy || !s.configured

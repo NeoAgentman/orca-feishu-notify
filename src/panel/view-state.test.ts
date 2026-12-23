@@ -44,12 +44,20 @@ function baseState(
   overrides: Partial<
     Pick<
       PluginStateSnapshot,
-      'configured' | 'replyEnabled' | 'ws' | 'needsYouLastError' | 'chatList' | 'routes' | 'outboxes'
+      | 'configured'
+      | 'needsYouEnabled'
+      | 'replyEnabled'
+      | 'ws'
+      | 'needsYouLastError'
+      | 'chatList'
+      | 'routes'
+      | 'outboxes'
     >
   > = {}
 ) {
   return {
     configured: true,
+    needsYouEnabled: true,
     replyEnabled: true,
     ws: { phase: 'connected' as const, reconnectAttempt: 0 },
     needsYouLastError: undefined,
@@ -148,7 +156,13 @@ describe('panel view-state helpers', () => {
     )
     assert.equal(replyOff.connection, false)
 
-    // Disabled outbox without stale routes does not flag Bot Access
+    // Needs you intentionally disabled: stale watcher error must not flag General
+    const needsYouOff = computeSettingsTabIssues(
+      baseState({ needsYouEnabled: false, needsYouLastError: 'old cli error' })
+    )
+    assert.equal(needsYouOff.general, false)
+
+    // Disabled outbox does not flag Bot Access even if it references a deleted route
     const disabledOutbox: OutboxConfig = {
       id: 'bot-off',
       label: 'Bot Off',
@@ -156,10 +170,11 @@ describe('panel view-state helpers', () => {
       enabled: false,
       dmMode: 'none',
       dmCategories: [],
-      allowedRoutes: ['ops'],
+      allowedRoutes: ['ops', 'deleted-route'],
       maxLevel: 'normal'
     }
     assert.equal(computeSettingsTabIssues(baseState({ outboxes: [disabledOutbox] })).outboxes, false)
+    assert.equal(hasStaleRoutes(disabledOutbox, baseState().routes), true)
   })
 
   test('computeSettingsTabIssues flags real problems per tab', () => {

@@ -207,7 +207,26 @@ export function renderFeedbackBanner(feedback: Feedback | null | undefined): HTM
   return el('div', { class: `banner panel-feedback ${feedback.tone}`, role: 'status' }, feedback.text)
 }
 
+export function syncSettingsTabDot(tab: SettingsTab, hasIssue: boolean): void {
+  const tabBtn = document.getElementById(`settings-tab-${tab}`)
+  if (!tabBtn) return
+  const dot = tabBtn.querySelector('.tab-dot')
+  const sr = tabBtn.querySelector('.sr-only')
+  if (hasIssue && !dot) {
+    tabBtn.append(
+      el('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
+      el('span', { class: 'sr-only' }, tx('settingsTab.issueAria'))
+    )
+  } else if (!hasIssue && dot) {
+    dot.remove()
+    sr?.remove()
+  }
+}
+
 export async function runAction(fn: () => Promise<void>): Promise<void> {
+  const originInGuide = P.state?.onboarding.record.status === 'active'
+  const originMainTab = P.mainTab
+  const originSettingsTab = P.settingsTab
   P.busy = true
   requestRender()
   try {
@@ -217,10 +236,10 @@ export async function runAction(fn: () => Promise<void>): Promise<void> {
       tone: 'error',
       text: err instanceof Error ? err.message : String(err)
     }
-    if (P.state?.onboarding.record.status === 'active' || P.mainTab !== 'settings') {
+    if (originInGuide || originMainTab !== 'settings') {
       P.feedback = fb
     } else {
-      P.tabFeedback[P.settingsTab] = fb
+      P.tabFeedback[originSettingsTab] = fb
     }
   } finally {
     P.busy = false

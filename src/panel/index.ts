@@ -20,7 +20,7 @@ import {
 import { renderCompactStatusStrip, renderHistoryCard, renderReplyHistoryCard } from './records'
 import { hasOutboxSettingsError, renderConnectionTab, renderGeneralTab } from './settings'
 import { setQrDomain, syncCountdownTimer } from './setup'
-import { hasRouteDraftError, renderGroupsTab } from './routes'
+import { hasRouteDraftError, maybeAutoLoadChats, renderGroupsTab } from './routes'
 import { hasOutboxDraftError, renderOutboxesTab } from './outboxes'
 import { renderGuide } from './guide'
 import {
@@ -59,6 +59,10 @@ function renderMainTabs(): HTMLElement {
   )
   settingsBtn.addEventListener('click', () => {
     P.mainTab = 'settings'
+    if (P.state && !P.state.configured) {
+      P.settingsTab = 'connection'
+      saveSettingsTab('connection')
+    }
     saveTab('settings')
     render()
   })
@@ -91,7 +95,7 @@ function renderSettingsSubTabs(issues: Record<SettingsTab, boolean>): HTMLElemen
         role: 'tab',
         class: active ? 'sub-tab active' : 'sub-tab',
         'aria-selected': active ? 'true' : 'false',
-        'aria-controls': `settings-panel-${tab}`,
+        ...(active ? { 'aria-controls': `settings-panel-${tab}` } : {}),
         tabindex: active ? '0' : '-1',
         'data-focus': `settings-tab:${tab}`
       },
@@ -232,6 +236,7 @@ function render(): void {
     const fb = renderFeedbackBanner(P.feedback)
     if (fb) container.append(fb)
   } else {
+    maybeAutoLoadChats(P.state)
     const issues = computeSettingsTabIssues(P.state, {
       routeNameBad: hasRouteDraftError(),
       outboxIdBad: hasOutboxDraftError(),

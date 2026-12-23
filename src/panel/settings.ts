@@ -14,7 +14,8 @@ import {
 } from '../outbox/settings-input'
 import { LANGUAGE_SETTINGS, type LanguageSetting } from '../i18n'
 import { buildTestRequestInput } from './requests'
-import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, setTabFeedback, tx, type Feedback } from './core'
+import { P, el, formatTime, maskOpenId, requestRender, runAction, setState, setTabFeedback, syncSettingsTabDot, tx, type Feedback } from './core'
+import { computeSettingsTabIssues } from './view-state'
 import { renderSetupCard } from './setup'
 
 let phoneConfirmOpen = false
@@ -380,22 +381,7 @@ function buildOutboxSettingsForm(s: PluginStateSnapshot, inTab: boolean): HTMLEl
     const hasErr = hasOutboxSettingsError()
     const sumBadge = document.getElementById('conn-outbox-error-badge')
     if (sumBadge) sumBadge.hidden = !hasErr
-    const tabBtn = document.getElementById('settings-tab-connection')
-    if (tabBtn) {
-      const hasWsErr = s.replyEnabled && (s.ws.phase === 'error' || Boolean(s.ws.lastError))
-      const shouldDot = !s.configured || hasWsErr || hasErr
-      const dot = tabBtn.querySelector('.tab-dot')
-      const sr = tabBtn.querySelector('.sr-only')
-      if (shouldDot && !dot) {
-        tabBtn.append(
-          el('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
-          el('span', { class: 'sr-only' }, tx('settingsTab.issueAria'))
-        )
-      } else if (!shouldDot && dot) {
-        dot.remove()
-        sr?.remove()
-      }
-    }
+    syncSettingsTabDot('connection', computeSettingsTabIssues(s, { outboxSettingsError: hasErr }).connection)
   }
 
   const refreshControls = (): void => {
