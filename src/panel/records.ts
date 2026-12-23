@@ -57,9 +57,14 @@ export function renderReplyHistoryCard(s: PluginStateSnapshot): HTMLElement {
   return el('section', { class: 'card' }, header, list)
 }
 
-/** Direct chat, a route's group, or a direct-chat fallback for a route. */
+/** Direct chat, a route's group, a direct-chat fallback, or a rejected route. */
 function destinationBadge(item: DeliveryRecord): HTMLElement | null {
   if (item.source === 'needs-you' || item.status === 'deduped') return null
+  if (item.status === 'rejected') {
+    return item.route
+      ? el('span', { class: 'badge badge-danger' }, tx('dest.routeRejected', { route: item.route }))
+      : el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
+  }
   const d = deliveryDestination(item)
   if (d.kind === 'direct') return el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
   if (d.kind === 'group') {
@@ -91,13 +96,25 @@ export function renderHistoryCard(s: PluginStateSnapshot): HTMLElement {
 
   const list = el('div', { class: 'history-list' })
   for (const item of s.history) {
+    const outboxBadge = item.outboxId
+      ? el('span', { class: 'badge badge-neutral' }, item.outboxLabel || item.outboxId)
+      : null
     const topRow = el(
       'div',
       { class: 'row-between' },
-      el('div', { class: 'row' }, levelBadge(item.level), statusBadge(item.status), destinationBadge(item)),
+      el('div', { class: 'row' }, levelBadge(item.level), statusBadge(item.status), outboxBadge, destinationBadge(item)),
       el('span', { class: 'muted' }, `${formatTime(item.timestamp)} · ${tx(`source.${item.source}`)}`)
     )
     const row = el('div', { class: 'history-item' }, topRow, el('div', {}, item.title))
+    if (item.downgradedFrom) {
+      row.append(
+        el(
+          'div',
+          { class: 'muted' },
+          tx('history.downgraded', { from: tx(`level.${item.downgradedFrom}`), to: tx(`level.${item.level}`) })
+        )
+      )
+    }
     if (item.fallback) {
       row.append(el('div', { class: 'muted' }, tx('dest.fallbackReason', { reason: item.fallback })))
     }

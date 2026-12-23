@@ -13,6 +13,7 @@ import {
 } from './settings'
 import { renderSetupCard, setQrDomain, syncCountdownTimer } from './setup'
 import { renderRoutesCard } from './routes'
+import { renderOutboxesCard } from './outboxes'
 import { renderGuide } from './guide'
 
 let tabInitialized = false
@@ -93,6 +94,7 @@ function render(): void {
       renderSetupGuideCard(P.state),
       renderOutboxSettingsCard(P.state),
       renderRoutesCard(P.state),
+      renderOutboxesCard(P.state),
       renderTestCard(P.state),
       renderSetupCard(P.state)
     )
