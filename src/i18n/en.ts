@@ -40,6 +40,8 @@ export const en = {
   'replies.empty': 'No Needs you replies received from Feishu yet.',
   'history.title': 'Recent Deliveries',
   'history.empty': 'No reminders sent yet.',
+  'records.noFailures': 'No recent failures.',
+  'records.showNormal': '{n} other normal',
 
   // Panel: connection card
   'conn.title': 'Connection & Watchers',

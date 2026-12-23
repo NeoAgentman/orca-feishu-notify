@@ -40,6 +40,8 @@ export const zh: Record<MessageKey, string> = {
   'replies.empty': '还没有收到来自飞书的 Needs you 回复。',
   'history.title': '最近发送',
   'history.empty': '还没有发送过提醒。',
+  'records.noFailures': '最近没有失败。',
+  'records.showNormal': '另有 {n} 条正常',
 
   'conn.title': '连接与监听',
   'conn.domain': '域名',
