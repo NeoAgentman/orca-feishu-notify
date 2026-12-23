@@ -237,6 +237,7 @@ export function renderGroupsTab(s: PluginStateSnapshot): HTMLElement {
   const details = el('details', { class: 'panel-details' }, summary, renderAddRouteForm(s, true)) as HTMLDetailsElement
   details.open = addRouteOpen
   details.addEventListener('toggle', () => {
+    if (!details.isConnected) return
     addRouteOpen = details.open
   })
   wrap.append(details)

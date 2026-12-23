@@ -78,6 +78,7 @@ function renderNormalFold(
   ) as HTMLDetailsElement
   details.open = isOpen
   details.addEventListener('toggle', () => {
+    if (!details.isConnected) return
     onToggle(details.open)
   })
   return details

@@ -650,6 +650,8 @@ export function renderConnectionTab(s: PluginStateSnapshot): HTMLElement {
   ) as HTMLDetailsElement
   appInfoDetails.open = shouldOpenAppInfo
   appInfoDetails.addEventListener('toggle', () => {
+    if (!appInfoDetails.isConnected) return
+    if (appInfoDetails.open === shouldOpenAppInfo && !appInfoUserToggled) return
     appInfoUserToggled = true
     appInfoOpen = appInfoDetails.open
   })
@@ -674,6 +676,7 @@ export function renderConnectionTab(s: PluginStateSnapshot): HTMLElement {
   ) as HTMLDetailsElement
   outboxDetails.open = outboxSettingsOpen
   outboxDetails.addEventListener('toggle', () => {
+    if (!outboxDetails.isConnected) return
     outboxSettingsOpen = outboxDetails.open
   })
   wrap.append(outboxDetails)

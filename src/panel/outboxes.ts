@@ -181,6 +181,7 @@ function renderOutboxAccordionItem(outbox: OutboxConfig, s: PluginStateSnapshot,
   const details = el('details', { class: cls.join(' '), 'data-outbox-id': outbox.id }, summary, body) as HTMLDetailsElement
   details.open = expandedOutboxId === outbox.id
   details.addEventListener('toggle', () => {
+    if (!details.isConnected) return
     if (details.open) {
       expandedOutboxId = outbox.id
       for (const other of Array.from(container.querySelectorAll<HTMLDetailsElement>('details[data-outbox-id]'))) {
@@ -346,6 +347,7 @@ export function renderOutboxesTab(s: PluginStateSnapshot): HTMLElement {
   ) as HTMLDetailsElement
   addDetails.open = addOutboxOpen
   addDetails.addEventListener('toggle', () => {
+    if (!addDetails.isConnected) return
     addOutboxOpen = addDetails.open
   })
   wrap.append(addDetails)
@@ -389,6 +391,7 @@ export function renderOutboxesTab(s: PluginStateSnapshot): HTMLElement {
   ) as HTMLDetailsElement
   legacyDetails.open = legacyOutboxOpen
   legacyDetails.addEventListener('toggle', () => {
+    if (!legacyDetails.isConnected) return
     legacyOutboxOpen = legacyDetails.open
   })
   wrap.append(legacyDetails)
