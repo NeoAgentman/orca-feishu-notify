@@ -5,9 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-23
+
 ### Added
 
-- **Per-sender outboxes and permissions.** You can now add separate outbox folders in **Settings → Outboxes & Permissions**. The plugin identifies each sender by which folder the reminder file came from (never by the `from` field in JSON), enforces per-outbox direct-message policy (`none`, `categories`, or `all`), allowed group routes, and a max level. Disallowed messages are marked `rejected` and moved to `failed/` without falling back to direct chat. Levels above `maxLevel` are downgraded and sent with a note instead of dropped. The optional `--category fault|notice|general` CLI flag / JSON field is sender-declared to prevent accidental sends, not cryptographic authentication. The legacy shared outbox remains enabled by default and can be turned off after migration.
+- **Per-sender outboxes and permissions.** You can now add separate outbox folders in **Settings → Outboxes & Permissions**. The plugin identifies each sender by which folder the reminder file came from (never by the `from` field in JSON), enforces per-outbox direct-message policy (`none`, `categories`, or `all`), allowed group routes, and a max level. Disallowed messages are marked `rejected` and moved to `failed/` without falling back to direct chat. Levels above `maxLevel` are downgraded and sent with a note instead of dropped. The optional `--category fault|notice|general` CLI flag / JSON field is sender-declared to prevent accidental sends, not cryptographic authentication. The legacy shared outbox remains enabled by default, ignores unknown `category` values for compatibility, and can be turned off after migration. Nested and duplicate folders (including symlinks and case-insensitive paths) are rejected, and per-sender dedupe keys live in a separate storage map.
 
 ## [0.4.7] - 2026-12-18
 
@@ -144,7 +146,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.4...v0.4.5
