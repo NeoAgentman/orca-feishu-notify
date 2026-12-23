@@ -23,6 +23,7 @@ import { createPresenceProbe, unknownPresence, type PresenceProbe } from './need
 import { NeedsYouReplyHandler } from './needs-you/reply-handler'
 import { OnboardingService } from './onboarding/service'
 import { defaultSkillPaths, type SkillPaths } from './onboarding/skill-install'
+import { canonicalDirKey } from './outbox/dir-key'
 import { OutboxService } from './outbox/service'
 import { buildRouteIndex, writeRouteIndex } from './outbox/route-index'
 import type { WatchFn } from './outbox/watcher'
@@ -200,12 +201,19 @@ export default function activate(orca: OrcaWorkerApi): void {
         ])
         const routes = parseRoutes(rawRoutes)
         const now = nowFn()
-        if (rawLegacyDisabled !== true) {
-          await writeRouteIndex(outboxDir, buildRouteIndex(routes, now))
-        }
+        const seenDirs = new Set<string>()
         for (const outbox of parseOutboxes(rawOutboxes)) {
           if (!outbox.enabled) continue
+          const key = await canonicalDirKey(outbox.dir)
+          if (seenDirs.has(key)) continue
+          seenDirs.add(key)
           await writeRouteIndex(outbox.dir, buildRouteIndex(filterAllowedRoutes(routes, outbox), now))
+        }
+        if (rawLegacyDisabled !== true) {
+          const legacyKey = await canonicalDirKey(outboxDir)
+          if (!seenDirs.has(legacyKey)) {
+            await writeRouteIndex(outboxDir, buildRouteIndex(routes, now))
+          }
         }
       } catch (err) {
         log(`[routes] Cannot write the route list for the CLI: ${errorMessage(err)}`)

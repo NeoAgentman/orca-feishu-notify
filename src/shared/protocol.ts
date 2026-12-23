@@ -113,6 +113,8 @@ export type DeliveryRecord = {
   category?: ReminderCategory
   /** Original requested level when clamped down to the outbox's `maxLevel`. */
   downgradedFrom?: ReminderLevel
+  /** True when a route failed or was missing and DM fallback was blocked by outbox policy. */
+  fallbackDenied?: boolean
 }
 
 export type ReplySource = 'button' | 'quote'

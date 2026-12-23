@@ -39,8 +39,12 @@ function renderOutboxItem(outbox: OutboxConfig, s: PluginStateSnapshot): HTMLEle
   deleteBtn.disabled = P.busy
   deleteBtn.addEventListener('click', () => {
     void runAction(async () => {
-      setState(await orca.plugin.request('outboxes.delete', { id: outbox.id }))
-      outboxesFeedback = null
+      try {
+        setState(await orca.plugin.request('outboxes.delete', { id: outbox.id }))
+        outboxesFeedback = null
+      } catch (err) {
+        outboxesFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
+      }
     })
   })
 
@@ -162,10 +166,14 @@ export function renderOutboxesCard(s: PluginStateSnapshot): HTMLElement {
   legacyCb.addEventListener('change', () => {
     const enabled = legacyCb.checked
     void runAction(async () => {
-      setState(await orca.plugin.request('outboxes.setLegacyEnabled', { enabled }))
-      outboxesFeedback = {
-        tone: enabled ? 'warning' : 'success',
-        text: enabled ? tx('outboxes.legacyOn') : tx('outboxes.legacyOff')
+      try {
+        setState(await orca.plugin.request('outboxes.setLegacyEnabled', { enabled }))
+        outboxesFeedback = {
+          tone: enabled ? 'warning' : 'success',
+          text: enabled ? tx('outboxes.legacyOn') : tx('outboxes.legacyOff')
+        }
+      } catch (err) {
+        outboxesFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
       }
     })
   })

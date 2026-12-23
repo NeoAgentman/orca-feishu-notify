@@ -65,6 +65,9 @@ function destinationBadge(item: DeliveryRecord): HTMLElement | null {
       ? el('span', { class: 'badge badge-danger' }, tx('dest.routeRejected', { route: item.route }))
       : el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
   }
+  if (item.fallbackDenied && item.route) {
+    return el('span', { class: 'badge badge-danger' }, tx('dest.routeNoFallback', { route: item.route }))
+  }
   const d = deliveryDestination(item)
   if (d.kind === 'direct') return el('span', { class: 'badge badge-neutral' }, tx('dest.direct'))
   if (d.kind === 'group') {

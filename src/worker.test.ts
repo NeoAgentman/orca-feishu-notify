@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, describe, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -1393,6 +1393,7 @@ describe('Feishu Notify per-sender outboxes', () => {
     const afterFail = await activeWorker.request('state.get')
     const rec = afterFail.history.find((r) => r.title === 'Group down')
     assert.equal(rec?.status, 'failed')
+    assert.equal(rec?.fallbackDenied, true)
     assert.match(rec?.error ?? '', /direct-chat fallback is not allowed/)
 
     // 8. Disabling legacy outbox leaves files untouched in legacy dir
@@ -1406,7 +1407,7 @@ describe('Feishu Notify per-sender outboxes', () => {
     await activeWorker.request('outbox.scanNow')
     assert.ok((await readdir(legacyDir)).includes('08-ignored.json'))
 
-    // 9. Duplicate directory across configured outboxes is rejected
+    // 9. Duplicate directory across configured outboxes (and via symlink) is rejected
     await assert.rejects(
       () =>
         activeWorker!.request('outboxes.save', {
@@ -1421,5 +1422,117 @@ describe('Feishu Notify per-sender outboxes', () => {
         }),
       /already used by outbox/
     )
+    const symDir = join(root, 'bot-a-link')
+    await symlink(botADir, symDir)
+    await assert.rejects(
+      () =>
+        activeWorker!.request('outboxes.save', {
+          id: 'bot-sym',
+          label: 'Bot Sym',
+          dir: symDir,
+          enabled: true,
+          dmMode: 'none',
+          dmCategories: [],
+          allowedRoutes: [],
+          maxLevel: 'normal'
+        }),
+      /already used by outbox/
+    )
+
+    // 10. Changing legacy outboxDir to match a per-sender outbox is rejected
+    await assert.rejects(
+      () => activeWorker!.request('settings.saveOutbox', { outboxDir: botADir }),
+      /already used by outbox/
+    )
+
+    // 11. Dedupe keys are scoped per outbox so one sender cannot suppress another
+    const botBDir = join(root, 'bot-b')
+    await mkdir(botBDir, { recursive: true })
+    await activeWorker.request('outboxes.save', {
+      id: 'bot-b',
+      label: 'Bot B',
+      dir: botBDir,
+      enabled: true,
+      dmMode: 'categories',
+      dmCategories: ['fault'],
+      allowedRoutes: [],
+      maxLevel: 'normal'
+    })
+    await writeFile(
+      join(botADir, '11-dedupe.json'),
+      JSON.stringify({ level: 'normal', title: 'Same key A', body: 'x', category: 'fault', dedupeKey: 'daily' }),
+      'utf8'
+    )
+    await writeFile(
+      join(botBDir, '11-dedupe.json'),
+      JSON.stringify({ level: 'normal', title: 'Same key B', body: 'x', category: 'fault', dedupeKey: 'daily' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    const afterDedupe = await activeWorker.request('state.get')
+    assert.equal(afterDedupe.history.find((r) => r.title === 'Same key A')?.status, 'sent')
+    assert.equal(afterDedupe.history.find((r) => r.title === 'Same key B')?.status, 'sent')
+  })
+
+  test('fails closed when legacy outboxDir is set directly to a per-sender outbox folder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'feishu-fail-closed-'))
+    tempDirs.push(root)
+    const sharedDir = join(root, 'restricted')
+    await mkdir(sharedDir, { recursive: true })
+
+    let sends = 0
+    const fetchFn: FetchLike = async (input) => {
+      const url = String(input)
+      if (url.includes('tenant_access_token')) {
+        return jsonResp({ code: 0, tenant_access_token: 'tok_fc', expire: 7200 })
+      }
+      if (url.includes('/open-apis/im/v1/messages')) {
+        sends++
+        return jsonResp({ code: 0, data: { message_id: `om_${sends}` } })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }
+
+    setWorkerTestOverrides({
+      fetchFn,
+      disableTimers: true,
+      publishRouteIndex: true,
+      nowFn: () => 1_700_000_000_000,
+      systemLocale: 'en-US'
+    })
+    const host = mockHost({
+      secrets: {
+        [SECRET_KEYS.appId]: 'cli_fc_app',
+        [SECRET_KEYS.appSecret]: 'sec_fc_secret'
+      },
+      storage: {
+        'feishu.config': { domain: 'feishu', recipientOpenId: 'ou_owner' },
+        'feishu.routes': [{ name: 'daily', chatId: 'oc_daily', chatName: 'Daily' }],
+        'feishu.outboxes': [
+          {
+            id: 'bot-a',
+            label: 'Bot A',
+            dir: sharedDir,
+            enabled: true,
+            dmMode: 'none',
+            dmCategories: [],
+            allowedRoutes: [],
+            maxLevel: 'normal'
+          }
+        ]
+      },
+      settings: { outboxDir: sharedDir }
+    })
+    activeWorker = await mountWorker(workerModule, { host })
+
+    await writeFile(
+      join(sharedDir, '01-blocked.json'),
+      JSON.stringify({ level: 'normal', title: 'Should block', body: 'x' }),
+      'utf8'
+    )
+    await activeWorker.request('outbox.scanNow')
+    assert.equal(sends, 0)
+    const state = await activeWorker.request('state.get')
+    assert.equal(state.history.find((r) => r.title === 'Should block')?.status, 'rejected')
   })
 })

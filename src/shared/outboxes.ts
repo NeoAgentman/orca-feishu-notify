@@ -119,8 +119,8 @@ export function filterAllowedRoutes(routes: readonly RouteConfig[], outbox: Outb
  * in place of the outbox's identity.
  */
 export function formatTrustedFrom(outbox: Pick<OutboxConfig, 'id' | 'label'>, payloadFrom?: string): string {
-  const trusted = outbox.label.trim() || outbox.id
-  const detail = payloadFrom?.trim() ?? ''
+  const trusted = (outbox.label.trim() || outbox.id).replace(/\s+/g, ' ')
+  const detail = (payloadFrom ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
   if (!detail || detail === trusted) return trusted
   return `${trusted} · ${detail}`
 }

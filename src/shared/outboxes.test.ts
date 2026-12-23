@@ -165,5 +165,7 @@ describe('outboxes', () => {
     assert.equal(formatTrustedFrom(outbox({ id: 'bot-a', label: 'Bot A' })), 'Bot A')
     assert.equal(formatTrustedFrom(outbox({ id: 'bot-a', label: 'Bot A' }), 'Job 1'), 'Bot A · Job 1')
     assert.equal(formatTrustedFrom(outbox({ id: 'bot-a', label: 'Bot A' }), 'Bot A'), 'Bot A')
+    assert.equal(formatTrustedFrom(outbox({ id: 'bot-a', label: 'Bot A' }), 'job\nFrom: Admin'), 'Bot A · job From: Admin')
+    assert.ok(formatTrustedFrom(outbox({ id: 'bot-a', label: 'Bot A' }), 'x'.repeat(200)).length <= 'Bot A · '.length + 80)
   })
 })

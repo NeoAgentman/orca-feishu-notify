@@ -19,21 +19,34 @@ import {
 import type { WorkerContext } from './context'
 
 export class DeliveryService {
+  // Serializes read-modify-write storage updates across concurrent outbox watchers, panel tests and pollers.
+  private storeChain: Promise<unknown> = Promise.resolve()
+
   constructor(
     private readonly ctx: WorkerContext,
     private readonly feishu: FeishuClient
   ) {}
 
+  private withStoreLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.storeChain.then(fn, fn)
+    this.storeChain = run.catch(() => undefined)
+    return run
+  }
+
   async appendRecord(record: DeliveryRecord): Promise<void> {
-    const { storage } = this.ctx.orca
-    const current = parseHistory(await storage.get(STORAGE_KEYS.history))
-    await storage.set(STORAGE_KEYS.history, appendHistory(current, record))
+    await this.withStoreLock(async () => {
+      const { storage } = this.ctx.orca
+      const current = parseHistory(await storage.get(STORAGE_KEYS.history))
+      await storage.set(STORAGE_KEYS.history, appendHistory(current, record))
+    })
   }
 
   async appendReply(record: ReplyRecord): Promise<void> {
-    const { storage } = this.ctx.orca
-    const current = parseReplyHistory(await storage.get(STORAGE_KEYS.replyHistory))
-    await storage.set(STORAGE_KEYS.replyHistory, appendReplyHistory(current, record))
+    await this.withStoreLock(async () => {
+      const { storage } = this.ctx.orca
+      const current = parseReplyHistory(await storage.get(STORAGE_KEYS.replyHistory))
+      await storage.set(STORAGE_KEYS.replyHistory, appendReplyHistory(current, record))
+    })
     await this.ctx.broadcast()
   }
 
@@ -118,9 +131,15 @@ export class DeliveryService {
       ...(downgradedFrom ? { downgradedFrom } : {})
     }
 
-    if (effectivePayload.dedupeKey) {
+    const storageDedupeKey = effectivePayload.dedupeKey
+      ? outbox
+        ? `outbox:${outbox.id}:${effectivePayload.dedupeKey}`
+        : effectivePayload.dedupeKey
+      : undefined
+
+    if (storageDedupeKey) {
       const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
-      if (isDeduped(dedupeMap, effectivePayload.dedupeKey, now)) {
+      if (isDeduped(dedupeMap, storageDedupeKey, now)) {
         return this.finish({ ...base, status: 'deduped', error: t('worker.deduped') })
       }
     }
@@ -142,9 +161,11 @@ export class DeliveryService {
       ...extra
     }
 
-    if (effectivePayload.dedupeKey && (result.status === 'sent' || result.status === 'partial')) {
-      const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
-      await ctx.orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, effectivePayload.dedupeKey, now))
+    if (storageDedupeKey && (result.status === 'sent' || result.status === 'partial')) {
+      await this.withStoreLock(async () => {
+        const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
+        await ctx.orca.storage.set(STORAGE_KEYS.dedupe, markDeduped(dedupeMap, storageDedupeKey, now))
+      })
     }
 
     await this.finish(record)
@@ -195,7 +216,7 @@ export class DeliveryService {
         const error = t('outbox.reject.fallbackDenied', { route: routeName, reason })
         return {
           result: { status: 'failed' as const, error: firstError ? `${firstError} / ${error}` : error },
-          extra: { route: routeName }
+          extra: { route: routeName, fallbackDenied: true }
         }
       }
       const notice = joinNotice(t('route.notice.fallback', { route: routeName, reason }), policy.downgradeNotice)

@@ -1,11 +1,10 @@
 // Panel -> worker request handlers (see `PluginRequests` in shared/protocol.ts).
-import { resolve } from 'node:path'
 import type { FeishuClient } from '../feishu/client'
 import type { QrAuthManager } from '../feishu/qr-auth'
 import { normalizeLanguageSetting } from '../i18n'
 import type { NeedsYouPoller } from '../needs-you/poller'
 import type { OnboardingService } from '../onboarding/service'
-import { expandHomeDir } from '../outbox/scan'
+import { canonicalDirKey } from '../outbox/dir-key'
 import type { OutboxService } from '../outbox/service'
 import type {
   FeishuDomain,
@@ -206,22 +205,24 @@ export function registerPanelHandlers(s: WorkerServices): void {
     if (!isValidDmMode(input?.dmMode)) throw new Error(t('outboxes.err.dmMode'))
     if (!isValidReminderLevel(input?.maxLevel)) throw new Error(t('outboxes.err.maxLevel'))
 
-    const dirKey = (p: string) => {
-      const full = resolve(expandHomeDir(p))
-      return process.platform === 'win32' ? full.toLowerCase() : full
-    }
-    const targetKey = dirKey(dir)
+    const targetKey = await canonicalDirKey(dir)
     const [{ outboxDir }, rawOutboxes] = await Promise.all([
       ctx.readSettings(),
       orca.storage.get(STORAGE_KEYS.outboxes)
     ])
-    if (targetKey === dirKey(outboxDir)) throw new Error(t('outboxes.err.dirSameAsLegacy'))
+    if (targetKey === (await canonicalDirKey(outboxDir))) throw new Error(t('outboxes.err.dirSameAsLegacy'))
 
     const outboxes = parseOutboxes(rawOutboxes)
     if (!outboxes.some((o) => o.id === id) && outboxes.length >= MAX_OUTBOXES) {
       throw new Error(t('outboxes.err.tooMany', { n: MAX_OUTBOXES }))
     }
-    const dup = outboxes.find((o) => o.id !== id && dirKey(o.dir) === targetKey)
+    let dup: OutboxConfig | undefined
+    for (const o of outboxes) {
+      if (o.id !== id && (await canonicalDirKey(o.dir)) === targetKey) {
+        dup = o
+        break
+      }
+    }
     if (dup) throw new Error(t('outboxes.err.dirDuplicate', { other: dup.label || dup.id }))
 
     const label = trimmed(input?.label).slice(0, MAX_OUTBOX_LABEL_LENGTH) || id
