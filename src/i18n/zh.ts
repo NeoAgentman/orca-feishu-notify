@@ -245,7 +245,7 @@ export const zh: Record<MessageKey, string> = {
   'outboxes.err.dir': '请填写发件箱目录路径。',
   'outboxes.err.dmMode': '私信权限选项无效。',
   'outboxes.err.maxLevel': '最高级别无效：只能是 normal、urgent 或 phone。',
-  'outboxes.err.dirSameAsLegacy': '该目录已被旧的共享发件箱占用。如需对其加权限，请先改掉上面的「发件箱目录」。',
+  'outboxes.err.dirSameAsLegacy': '该目录已被旧的共享发件箱占用。如需对其加权限，请先在「连接 → 发件箱与清理」里改掉「发件箱目录」。',
   'outboxes.err.dirDuplicate': '该目录已被发件箱「{other}」占用。',
   'outboxes.err.dirNested': '该目录不能与发件箱「{other}」相互嵌套。',
   'outboxes.err.deleteCollidesLegacy': '无法删除：旧的「发件箱目录」正指向这个目录（或与其嵌套）。请先改掉旧目录再删。',

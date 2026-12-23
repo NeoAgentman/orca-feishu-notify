@@ -10,8 +10,8 @@ The Orca plugin **Feishu Notify** watches an outbox folder and pushes every remi
 
 ## Installing this skill / 安装
 
-The plugin's setup guide (step "Skill", or Settings → **Run setup guide again**) installs this folder into an Orca bot's home with one click and fills in the full path of `notify.ts` and the outbox folder for you. To install by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/`.
-插件的配置引导（「技能」一步，或设置 →「重新运行配置引导」）可一键把本目录装进 Orca Bot 的 home，并自动填好 `notify.ts` 的完整路径和发件箱目录。手动安装：把 `SKILL.md`、`rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`。
+The plugin's setup guide (step "Skill", or Settings → **Connection** → **Run again**) installs this folder into an Orca bot's home with one click and fills in the full path of `notify.ts` and the outbox folder for you. To install by hand, copy `SKILL.md` and `rules.template.md` into `<bot home>/skills/feishu-notify/`.
+插件的配置引导（「技能」一步，或设置 →「连接」→「重新运行」）可一键把本目录装进 Orca Bot 的 home，并自动填好 `notify.ts` 的完整路径和发件箱目录。手动安装：把 `SKILL.md`、`rules.template.md` 复制到 `<bot home>/skills/feishu-notify/`。
 
 The plugin keeps a copy of its CLI at a fixed path, **`~/.feishu-notify/bin/notify.ts`** (on Windows: `%USERPROFILE%\.feishu-notify\bin\notify.ts`), and refreshes it every time it starts, so this path keeps working after plugin updates. Always run that copy; never a `notify.ts` inside the plugin's own folder, which changes with every update.
 插件会把 CLI 复制到固定路径 **`~/.feishu-notify/bin/notify.ts`**（Windows：`%USERPROFILE%\.feishu-notify\bin\notify.ts`），每次启动都会刷新，插件更新后路径不变。始终用这份；不要用插件自己目录里的 `notify.ts`，那个目录每次更新都会变。
@@ -75,8 +75,8 @@ No Node? Any program can write the JSON file itself: write `{"level","title","bo
 
 ## Step 3: groups (routes) / 发到群（路由）
 
-A route is a short name for one Feishu group the user set up in the plugin panel (Settings → Routes to groups). `--to <route>` sends there; without `--to` the reminder goes to the user directly. Urgent and phone buzzes still reach only the user. Needs you is never sent to groups.
-路由是用户在插件面板「设置 → 路由（发到群）」里给某个飞书群起的短名。`--to <路由名>` 发到该群，不带时私信给用户。加急只加急用户本人；Needs you 不进群。
+A route is a short name for one Feishu group the user set up in the plugin panel (Settings → Groups). `--to <route>` sends there; without `--to` the reminder goes to the user directly. Urgent and phone buzzes still reach only the user. Needs you is never sent to groups.
+路由是用户在插件面板「设置 → 群」里给某个飞书群起的短名。`--to <路由名>` 发到该群，不带时私信给用户。加急只加急用户本人；Needs you 不进群。
 
 **Choosing a group / 怎么选群**
 
@@ -98,8 +98,8 @@ When the user says "send X reminders to group Y" (「把 X 类提醒发到某群
 用户说「把 X 类提醒发到某群」时，带他按下面的步骤做完，最后更新 `rules.md`：
 
 1. In Feishu, add the bot to the group: group settings → Bots → add the app. / 在飞书里把机器人拉进群：群设置 → 群机器人 → 添加应用。
-2. In Orca, open the Feishu Notify panel → Settings → Routes to groups → **Refresh group list**. If it says `im:chat:readonly` is missing, the user adds that permission in the Feishu Open Platform first. / 在 Orca 打开 Feishu Notify 面板 → 设置 → 路由（发到群）→ 点「刷新群列表」；提示缺少 `im:chat:readonly` 时，先去飞书开放平台添加该权限。
-3. Type a route name (lower-case letters, digits, hyphens, e.g. `ci`), pick the group, **Add route**, then **Send test**. / 填路由名（小写字母、数字、连字符，如 `ci`），选群，点「添加路由」，再点「试发」。
+2. In Orca, open the Feishu Notify panel → Settings → Groups → **Refresh**. If it says `im:chat:readonly` is missing, the user adds that permission in the Feishu Open Platform first. / 在 Orca 打开 Feishu Notify 面板 → 设置 → 群 → 点「刷新」；提示缺少 `im:chat:readonly` 时，先去飞书开放平台添加该权限。
+3. Expand **＋ Add group**, type a route name (lower-case letters, digits, hyphens, e.g. `ci`), pick the group, **Add route**, then **Send test**. / 展开「＋ 添加群」，填路由名（小写字母、数字、连字符，如 `ci`），选群，点「添加路由」，再点「试发」。
 4. Run `--list-routes` to confirm the route exists. / 用 `--list-routes` 确认路由已存在。
 5. Add a row to the routes table in `rules.md`: the situation and the route name. Show the user the change. / 在 `rules.md` 的路由表里加一行「情况 → 路由名」，给用户看改动。
 
