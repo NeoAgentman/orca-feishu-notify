@@ -16,6 +16,8 @@ export const STORAGE_KEYS = {
   selectedBots: 'feishu.selectedBots',
   dedupe: 'feishu.dedupe',
   routes: 'feishu.routes',
+  outboxes: 'feishu.outboxes',
+  legacyOutboxDisabled: 'feishu.legacyOutboxDisabled',
   /** Fingerprints of the skill files installed per bot (onboarding/skill-install.ts). */
   skillInstalls: 'feishu.skillInstalls'
 } as const

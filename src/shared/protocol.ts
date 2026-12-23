@@ -7,9 +7,35 @@ export type FeishuDomain = 'feishu' | 'lark'
 
 export type ReminderLevel = 'normal' | 'urgent' | 'phone'
 
-export type DeliveryStatus = 'sent' | 'partial' | 'failed' | 'deduped'
+export type DeliveryStatus = 'sent' | 'partial' | 'failed' | 'deduped' | 'rejected'
 
 export type DeliverySource = 'panel' | 'outbox' | 'needs-you'
+
+/**
+ * Optional sender-declared category on direct messages, used with per-outbox policies to catch
+ * accidental sends. It is not cryptographic authentication.
+ */
+export type ReminderCategory = 'fault' | 'notice' | 'general'
+
+/** Direct-message rule for a per-sender outbox. */
+export type DmMode = 'none' | 'categories' | 'all'
+
+/** Per-sender outbox folder and its permissions, stored locally in plugin storage. */
+export type OutboxConfig = {
+  id: string
+  /** Display name used in Records and on cards (trusted identity from folder ownership). */
+  label: string
+  /** Outbox folder path (supports `~`). */
+  dir: string
+  enabled: boolean
+  dmMode: DmMode
+  /** Allowed direct-message categories when `dmMode` is `categories`. */
+  dmCategories: ReminderCategory[]
+  /** Route names this outbox may send to; empty forbids all group routes. */
+  allowedRoutes: string[]
+  /** Highest level sent; higher levels are downgraded to this level instead of dropped. */
+  maxLevel: ReminderLevel
+}
 
 export type ReminderPayload = {
   level: ReminderLevel
@@ -23,6 +49,8 @@ export type ReminderPayload = {
   to?: string
   /** Message format; absent means `card`. */
   format?: ReminderFormat
+  /** Optional sender-declared category (`fault`, `notice`, `general`). */
+  category?: ReminderCategory
 }
 
 /** `card`: an interactive card (default). `post`: a Feishu rich text message, like a normal chat message. */
@@ -77,6 +105,14 @@ export type DeliveryRecord = {
   fallback?: string
   /** True when the group card was posted but the urgent buzz was sent through a direct-chat copy. */
   urgentDm?: boolean
+  /** Trusted per-sender outbox id, when the file came from a configured outbox. */
+  outboxId?: string
+  /** Snapshot of the outbox display label at delivery time. */
+  outboxLabel?: string
+  /** Validated sender-declared category, if present. */
+  category?: ReminderCategory
+  /** Original requested level when clamped down to the outbox's `maxLevel`. */
+  downgradedFrom?: ReminderLevel
 }
 
 export type ReplySource = 'button' | 'quote'

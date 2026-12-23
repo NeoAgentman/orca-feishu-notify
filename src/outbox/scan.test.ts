@@ -350,4 +350,17 @@ describe('outbox scanner and CLI helper', () => {
     const bad = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', format: 'html' })
     assert.ok(!bad.ok && /format/.test(bad.error))
   })
+
+  test('accepts an optional category and rejects invalid values', () => {
+    for (const category of ['fault', 'notice', 'general']) {
+      const res = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category })
+      assert.ok(res.ok && res.payload.category === category)
+    }
+    const omitted = validateReminderPayload({ level: 'normal', title: 'T', body: 'B' })
+    assert.ok(omitted.ok && omitted.payload.category === undefined)
+    const blank = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: '' })
+    assert.ok(blank.ok && blank.payload.category === undefined)
+    const bad = validateReminderPayload({ level: 'normal', title: 'T', body: 'B', category: 'promo' })
+    assert.ok(!bad.ok && /category/.test(bad.error))
+  })
 })
