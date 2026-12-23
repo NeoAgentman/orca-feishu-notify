@@ -1,6 +1,5 @@
-// Settings tab card for per-sender outboxes and their permissions: toggle the legacy shared
-// outbox, add/delete per-sender outbox folders, and configure DM mode/categories, allowed routes
-// and max level for each outbox.
+// Settings Bot access tab for per-sender outboxes and their permissions: single-open accordion
+// for each sender outbox, collapsible add form, and collapsible legacy shared outbox at the bottom.
 import type { DmMode, OutboxConfig, PluginStateSnapshot, ReminderCategory, ReminderLevel } from '../shared/protocol'
 import {
   DM_MODES,
@@ -9,58 +8,66 @@ import {
   isValidOutboxId,
   normalizeOutboxId
 } from '../shared/outboxes'
-import { P, el, runAction, setState, tx, type Feedback } from './core'
+import { P, el, runAction, setState, setTabFeedback, tx } from './core'
+import { hasStaleRoutes } from './view-state'
 
 let draftId = ''
 let draftLabel = ''
 let draftDir = ''
-let outboxesFeedback: Feedback | null = null
+let expandedOutboxId: string | null = null
+let addOutboxOpen = false
+let legacyOutboxOpen = false
+
+export function hasOutboxDraftError(): boolean {
+  const id = normalizeOutboxId(draftId)
+  return draftId.trim() !== '' && !isValidOutboxId(id)
+}
 
 function saveOutbox(next: OutboxConfig, message?: string): void {
   void runAction(async () => {
     try {
       setState(await orca.plugin.request('outboxes.save', next))
-      outboxesFeedback = message ? { tone: 'success', text: message } : null
+      setTabFeedback('outboxes', message ? { tone: 'success', text: message } : null)
     } catch (err) {
-      outboxesFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
+      setTabFeedback('outboxes', { tone: 'error', text: err instanceof Error ? err.message : String(err) })
     }
   })
 }
 
-function renderOutboxItem(outbox: OutboxConfig, s: PluginStateSnapshot): HTMLElement {
-  const enabledCb = el('input', { type: 'checkbox' })
-  enabledCb.checked = outbox.enabled
-  enabledCb.disabled = P.busy
-  enabledCb.addEventListener('change', () => {
-    saveOutbox({ ...outbox, enabled: enabledCb.checked })
-  })
+function dmSummary(outbox: OutboxConfig): string {
+  if (outbox.dmMode === 'none') return tx('outboxes.sumDmNone')
+  if (outbox.dmMode === 'all') return tx('outboxes.sumDmAll')
+  if (outbox.dmCategories.length === 0) return tx('outboxes.sumDmNone')
+  return outbox.dmCategories.map((c) => tx(`outboxes.catShort.${c}`)).join(tx('common.listSep'))
+}
 
-  const deleteBtn = el('button', { class: 'danger' }, tx('outboxes.delete'))
-  deleteBtn.disabled = P.busy
-  deleteBtn.addEventListener('click', () => {
-    void runAction(async () => {
-      try {
-        setState(await orca.plugin.request('outboxes.delete', { id: outbox.id }))
-        outboxesFeedback = null
-      } catch (err) {
-        outboxesFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
-      }
-    })
+function outboxSummaryText(outbox: OutboxConfig): string {
+  const groups = outbox.allowedRoutes.length > 0 ? outbox.allowedRoutes.join(tx('common.listSep')) : tx('outboxes.sumGroupsNone')
+  return tx('outboxes.summary', {
+    dm: dmSummary(outbox),
+    groups,
+    level: tx(`level.${outbox.maxLevel}`)
   })
+}
 
-  const header = el(
-    'div',
-    { class: 'row-between' },
-    el(
-      'div',
-      { class: 'row' },
-      el('span', { class: 'badge badge-accent mono' }, outbox.id),
-      el('strong', {}, outbox.label || outbox.id)
-    ),
-    el('div', { class: 'row' }, el('label', { class: 'switch-label' }, enabledCb, tx('outboxes.enabled')), deleteBtn)
+function renderOutboxAccordionItem(outbox: OutboxConfig, s: PluginStateSnapshot, container: HTMLElement): HTMLElement {
+  const stale = hasStaleRoutes(outbox, s.routes)
+  const titleLine = el(
+    'span',
+    { class: 'summary-line' },
+    el('span', {}, outbox.label || outbox.id),
+    outbox.label && outbox.label !== outbox.id ? el('span', { class: 'muted mono' }, outbox.id) : null,
+    !outbox.enabled ? el('span', { class: 'badge badge-neutral' }, tx('outboxes.disabledBadge')) : null,
+    stale ? el('span', { class: 'badge badge-warning' }, tx('outboxes.routeMissing')) : null
+  )
+  const summary = el(
+    'summary',
+    { 'data-focus': `outbox:toggle:${outbox.id}` },
+    titleLine,
+    el('span', { class: 'summary-sub' }, outboxSummaryText(outbox))
   )
 
-  const dmSelect = el('select', { 'aria-label': tx('outboxes.dmMode') })
+  const dmSelect = el('select', { 'aria-label': tx('outboxes.dmMode'), 'data-focus': `outbox:dm:${outbox.id}` })
   for (const mode of DM_MODES) {
     dmSelect.append(el('option', { value: mode }, tx(`outboxes.dmMode.${mode}`)))
   }
@@ -77,7 +84,7 @@ function renderOutboxItem(outbox: OutboxConfig, s: PluginStateSnapshot): HTMLEle
   if (outbox.dmMode === 'categories') {
     const row = el('div', { class: 'row' })
     for (const cat of REMINDER_CATEGORIES) {
-      const cb = el('input', { type: 'checkbox' })
+      const cb = el('input', { type: 'checkbox', 'data-focus': `outbox:cat:${outbox.id}:${cat}` })
       cb.checked = outbox.dmCategories.includes(cat)
       cb.disabled = P.busy
       cb.addEventListener('change', () => {
@@ -104,7 +111,7 @@ function renderOutboxItem(outbox: OutboxConfig, s: PluginStateSnapshot): HTMLEle
     routesBox.append(el('span', { class: 'muted' }, tx('outboxes.noRoutes')))
   } else {
     for (const [name, info] of routeNames) {
-      const cb = el('input', { type: 'checkbox' })
+      const cb = el('input', { type: 'checkbox', 'data-focus': `outbox:route:${outbox.id}:${name}` })
       cb.checked = outbox.allowedRoutes.includes(name)
       cb.disabled = P.busy
       cb.addEventListener('change', () => {
@@ -125,7 +132,7 @@ function renderOutboxItem(outbox: OutboxConfig, s: PluginStateSnapshot): HTMLEle
     }
   }
 
-  const levelSelect = el('select', { 'aria-label': tx('outboxes.maxLevel') })
+  const levelSelect = el('select', { 'aria-label': tx('outboxes.maxLevel'), 'data-focus': `outbox:level:${outbox.id}` })
   for (const level of REMINDER_LEVELS) {
     levelSelect.append(el('option', { value: level }, tx(`level.${level}`)))
   }
@@ -135,67 +142,76 @@ function renderOutboxItem(outbox: OutboxConfig, s: PluginStateSnapshot): HTMLEle
     saveOutbox({ ...outbox, maxLevel: levelSelect.value as ReminderLevel })
   })
 
-  return el(
-    'div',
-    { class: 'history-item' },
-    header,
-    el('div', { class: 'muted mono' }, outbox.dir),
-    el('div', { class: 'field' }, el('label', {}, tx('outboxes.dmMode')), dmSelect, categoryRow),
-    el('div', { class: 'field' }, el('label', {}, tx('outboxes.allowedRoutes')), routesBox),
-    el(
-      'div',
-      { class: 'field' },
-      el('label', {}, tx('outboxes.maxLevel')),
-      levelSelect,
-      el('div', { class: 'muted' }, tx('outboxes.maxLevelHint'))
-    )
+  const toggleBtn = el(
+    'button',
+    { type: 'button', 'data-focus': `outbox:enabled:${outbox.id}` },
+    outbox.enabled ? tx('outboxes.disable') : tx('outboxes.enable')
   )
-}
+  toggleBtn.disabled = P.busy
+  toggleBtn.addEventListener('click', () => {
+    saveOutbox({ ...outbox, enabled: !outbox.enabled })
+  })
 
-export function renderOutboxesCard(s: PluginStateSnapshot): HTMLElement {
-  const card = el(
-    'section',
-    { class: 'card' },
-    el('div', { class: 'card-header' }, el('h2', { class: 'card-title' }, tx('outboxes.title'))),
-    el('div', { class: 'muted' }, tx('outboxes.desc'))
-  )
-
-  const legacyCb = el('input', { type: 'checkbox' })
-  legacyCb.checked = s.legacyOutboxEnabled
-  legacyCb.disabled = P.busy
-  legacyCb.addEventListener('change', () => {
-    const enabled = legacyCb.checked
+  const deleteBtn = el('button', { type: 'button', class: 'danger', 'data-focus': `outbox:del:${outbox.id}` }, tx('outboxes.delete'))
+  deleteBtn.disabled = P.busy
+  deleteBtn.addEventListener('click', () => {
     void runAction(async () => {
       try {
-        setState(await orca.plugin.request('outboxes.setLegacyEnabled', { enabled }))
-        outboxesFeedback = {
-          tone: enabled ? 'warning' : 'success',
-          text: enabled ? tx('outboxes.legacyOn') : tx('outboxes.legacyOff')
-        }
+        setState(await orca.plugin.request('outboxes.delete', { id: outbox.id }))
+        if (expandedOutboxId === outbox.id) expandedOutboxId = null
+        setTabFeedback('outboxes', null)
       } catch (err) {
-        outboxesFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
+        setTabFeedback('outboxes', { tone: 'error', text: err instanceof Error ? err.message : String(err) })
       }
     })
   })
-  card.append(
-    el(
-      'div',
-      { class: 'history-item' },
-      el('label', { class: 'switch-label' }, legacyCb, tx('outboxes.legacyToggle')),
-      el('div', { class: 'muted mono' }, s.outboxDir),
-      el('div', { class: 'muted' }, tx('outboxes.legacyHint'))
-    )
+
+  const body = el(
+    'div',
+    { class: 'details-body' },
+    el('div', { class: 'muted mono' }, outbox.dir),
+    el('div', { class: 'field' }, el('label', {}, tx('outboxes.dmMode')), dmSelect, categoryRow),
+    el('div', { class: 'field' }, el('label', {}, tx('outboxes.allowedRoutes')), routesBox),
+    el('div', { class: 'field' }, el('label', {}, tx('outboxes.maxLevel')), levelSelect),
+    el('div', { class: 'row' }, toggleBtn, deleteBtn)
   )
 
-  if (s.outboxes.length === 0) {
-    card.append(el('div', { class: 'muted' }, tx('outboxes.empty')))
-  } else {
-    const list = el('div', { class: 'history-list' })
-    for (const outbox of s.outboxes) list.append(renderOutboxItem(outbox, s))
-    card.append(list)
+  const cls = ['panel-details']
+  if (!outbox.enabled) cls.push('is-disabled')
+  const details = el('details', { class: cls.join(' '), 'data-outbox-id': outbox.id }, summary, body) as HTMLDetailsElement
+  details.open = expandedOutboxId === outbox.id
+  details.addEventListener('toggle', () => {
+    if (details.open) {
+      expandedOutboxId = outbox.id
+      for (const other of Array.from(container.querySelectorAll<HTMLDetailsElement>('details[data-outbox-id]'))) {
+        if (other !== details && other.open) other.open = false
+      }
+    } else if (expandedOutboxId === outbox.id) {
+      expandedOutboxId = null
+    }
+  })
+  return details
+}
+
+export function renderOutboxesTab(s: PluginStateSnapshot): HTMLElement {
+  const wrap = el('div', { class: 'settings-tabpanel' })
+
+  // Keep key security/behavior limits visible in shortened form.
+  wrap.append(el('div', { class: 'compact-note' }, tx('outboxes.shortDesc')))
+
+  if (expandedOutboxId && !s.outboxes.some((o) => o.id === expandedOutboxId)) {
+    expandedOutboxId = null
   }
 
-  // Add a new per-sender outbox (deny-by-default until the owner ticks permissions).
+  if (s.outboxes.length === 0) {
+    wrap.append(el('div', { class: 'setting-row muted' }, tx('outboxes.empty')))
+  } else {
+    for (const outbox of s.outboxes) {
+      wrap.append(renderOutboxAccordionItem(outbox, s, wrap))
+    }
+  }
+
+  // Add a new per-sender outbox (default collapsed, deny-by-default).
   const idInput = el('input', {
     type: 'text',
     autocomplete: 'off',
@@ -231,7 +247,7 @@ export function renderOutboxesCard(s: PluginStateSnapshot): HTMLElement {
   dirInput.disabled = P.busy
 
   const idError = el('div', { class: 'field-error', role: 'alert' })
-  const addBtn = el('button', { class: 'primary' }, tx('outboxes.add'))
+  const addBtn = el('button', { type: 'button', class: 'primary', 'data-focus': 'outboxes:add-submit' }, tx('outboxes.addShort'))
 
   const refreshControls = (): void => {
     const id = normalizeOutboxId(draftId)
@@ -242,9 +258,32 @@ export function renderOutboxesCard(s: PluginStateSnapshot): HTMLElement {
     addBtn.disabled = P.busy || !isValidOutboxId(id) || !draftDir.trim()
   }
 
+  const syncDraftDot = (): void => {
+    const bad = hasOutboxDraftError()
+    const sumBadge = document.getElementById('outboxes-add-error-badge')
+    if (sumBadge) sumBadge.hidden = !bad
+    const tabBtn = document.getElementById('settings-tab-outboxes')
+    if (tabBtn) {
+      const hasPersistent = s.outboxes.some((o) => hasStaleRoutes(o, s.routes))
+      const shouldDot = bad || hasPersistent
+      const dot = tabBtn.querySelector('.tab-dot')
+      const sr = tabBtn.querySelector('.sr-only')
+      if (shouldDot && !dot) {
+        tabBtn.append(
+          el('span', { class: 'tab-dot', 'aria-hidden': 'true' }),
+          el('span', { class: 'sr-only' }, tx('settingsTab.issueAria'))
+        )
+      } else if (!shouldDot && dot) {
+        dot.remove()
+        sr?.remove()
+      }
+    }
+  }
+
   idInput.addEventListener('input', () => {
     draftId = idInput.value
     refreshControls()
+    syncDraftDot()
   })
   labelInput.addEventListener('input', () => {
     draftLabel = labelInput.value
@@ -275,18 +314,28 @@ export function renderOutboxesCard(s: PluginStateSnapshot): HTMLElement {
         draftId = ''
         draftLabel = ''
         draftDir = ''
-        outboxesFeedback = { tone: 'success', text: tx('outboxes.added', { outbox: label }) }
+        addOutboxOpen = false
+        expandedOutboxId = id
+        setTabFeedback('outboxes', { tone: 'success', text: tx('outboxes.added', { outbox: label }) })
       } catch (err) {
-        outboxesFeedback = { tone: 'error', text: err instanceof Error ? err.message : String(err) }
+        setTabFeedback('outboxes', { tone: 'error', text: err instanceof Error ? err.message : String(err) })
       }
     })
   })
 
-  card.append(
+  const addErrBadge = el(
+    'span',
+    { id: 'outboxes-add-error-badge', class: 'badge badge-danger' },
+    tx('settings.sectionHasError')
+  )
+  addErrBadge.hidden = !hasOutboxDraftError()
+  const addDetails = el(
+    'details',
+    { class: 'panel-details' },
+    el('summary', { 'data-focus': 'outboxes:add-toggle' }, el('span', { class: 'summary-line' }, tx('outboxes.addToggle'), addErrBadge)),
     el(
       'div',
-      { class: 'field' },
-      el('label', {}, tx('outboxes.addTitle')),
+      { class: 'details-body' },
       idInput,
       idError,
       labelInput,
@@ -294,11 +343,55 @@ export function renderOutboxesCard(s: PluginStateSnapshot): HTMLElement {
       el('div', { class: 'row' }, addBtn),
       el('div', { class: 'muted' }, tx('outboxes.addHint'))
     )
-  )
+  ) as HTMLDetailsElement
+  addDetails.open = addOutboxOpen
+  addDetails.addEventListener('toggle', () => {
+    addOutboxOpen = addDetails.open
+  })
+  wrap.append(addDetails)
   refreshControls()
 
-  if (outboxesFeedback) {
-    card.append(el('div', { class: `banner ${outboxesFeedback.tone}` }, outboxesFeedback.text))
-  }
-  return card
+  // Legacy shared outbox (at the bottom, default collapsed)
+  const legacyCb = el('input', { type: 'checkbox', 'data-focus': 'outboxes:legacy-toggle' })
+  legacyCb.checked = s.legacyOutboxEnabled
+  legacyCb.disabled = P.busy
+  legacyCb.addEventListener('change', () => {
+    const enabled = legacyCb.checked
+    void runAction(async () => {
+      try {
+        setState(await orca.plugin.request('outboxes.setLegacyEnabled', { enabled }))
+        setTabFeedback('outboxes', {
+          tone: enabled ? 'warning' : 'success',
+          text: enabled ? tx('outboxes.legacyOn') : tx('outboxes.legacyOff')
+        })
+      } catch (err) {
+        setTabFeedback('outboxes', { tone: 'error', text: err instanceof Error ? err.message : String(err) })
+      }
+    })
+  })
+
+  const legacyDetails = el(
+    'details',
+    { class: 'panel-details' },
+    el(
+      'summary',
+      { 'data-focus': 'outboxes:legacy-details' },
+      el('span', { class: 'summary-line' }, tx('outboxes.legacyName')),
+      el('span', { class: 'summary-sub' }, s.legacyOutboxEnabled ? tx('outboxes.legacyStatusOn') : tx('outboxes.legacyStatusOff'))
+    ),
+    el(
+      'div',
+      { class: 'details-body' },
+      el('label', { class: 'switch-label' }, legacyCb, tx('outboxes.legacyAllowShort')),
+      el('div', { class: 'muted mono' }, s.outboxDir),
+      el('div', { class: 'muted' }, tx('outboxes.legacyHint'))
+    )
+  ) as HTMLDetailsElement
+  legacyDetails.open = legacyOutboxOpen
+  legacyDetails.addEventListener('toggle', () => {
+    legacyOutboxOpen = legacyDetails.open
+  })
+  wrap.append(legacyDetails)
+
+  return wrap
 }
