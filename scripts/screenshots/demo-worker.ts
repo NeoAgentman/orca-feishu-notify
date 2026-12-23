@@ -120,8 +120,18 @@ const DEMO_TEXT = {
     backup: 'Nightly backup finished',
     deduped: 'Skipped: duplicate dedupeKey within 24 hours.',
     down: 'Payment service is down',
+    rejected: 'Rejected: outbox "Research" is not allowed to send to route "ops".',
+    fallback: 'group unavailable (bot removed).',
+    partial: 'Card sent, but urgent_app failed (code 230001).',
+    failed: 'Delivery failed: network timeout.',
+    downgradedTitle: 'CI deploy succeeded',
+    sharedTitle: 'Legacy script notice',
+    testTitle: 'Feishu Notify — Normal Card Test',
+    oldTitle: 'Legacy alert before sender tracking',
     a1: 'Ship on Friday',
-    a2: 'Use the staging database first'
+    a2: 'Use the staging database first',
+    a3: 'Approve rollback',
+    aFail: 'Write-back failed: Orca timed out.'
   },
   zh: {
     item: '[Assistant · 待你处理] #12 选定发布日期',
@@ -129,35 +139,96 @@ const DEMO_TEXT = {
     backup: '夜间备份已完成',
     deduped: '已跳过：24 小时内 dedupeKey 重复。',
     down: '支付服务不可用',
+    rejected: '已拒绝：发件箱「Research」不允许发往路由「ops」。',
+    fallback: '群不可用（机器人不在群）。',
+    partial: '卡片已发送，但应用内加急失败（code 230001）。',
+    failed: '发送失败：网络超时。',
+    downgradedTitle: 'CI 部署已完成',
+    sharedTitle: '共享目录脚本提醒',
+    testTitle: 'Feishu Notify — 普通卡片测试',
+    oldTitle: '旧版本提醒（无来源字段）',
     a1: '周五发布',
-    a2: '先用预发环境的数据库'
+    a2: '先用预发环境的数据库',
+    a3: '同意回滚',
+    aFail: '写回失败：Orca 未及时响应。'
   }
 }
 
-/** Example Records content (relative to now) so the Records tab is not empty in screenshots. */
-async function seedDemoHistory(orca: OrcaWorkerApi, lang: 'en' | 'zh'): Promise<void> {
+/** Example Records, routes and outboxes so screenshots cover multi-bot, folding and issue dots. */
+async function seedDemoHistory(orca: OrcaWorkerApi, lang: 'en' | 'zh', withIssues = false): Promise<void> {
   const d = DEMO_TEXT[lang]
   const now = Date.now()
   const min = 60_000
   await orca.storage.set('feishu.history', [
-    { id: 'd1', timestamp: now - 3 * min, level: 'normal', title: d.item, source: 'needs-you', status: 'sent' },
-    { id: 'd2', timestamp: now - 18 * min, level: 'urgent', title: d.disk, source: 'outbox', status: 'sent' },
-    { id: 'd3', timestamp: now - 42 * min, level: 'normal', title: d.backup, source: 'outbox', status: 'sent' },
-    { id: 'd4', timestamp: now - 65 * min, level: 'normal', title: d.backup, source: 'outbox', status: 'deduped', error: d.deduped },
-    { id: 'd5', timestamp: now - 3 * 60 * min, level: 'phone', title: d.down, source: 'outbox', status: 'sent' }
+    { id: 'd1', timestamp: now - 2 * min, level: 'urgent', title: d.down, source: 'outbox', outboxId: 'ops', outboxLabel: 'Ops', status: 'failed', error: d.failed },
+    { id: 'd2', timestamp: now - 6 * min, level: 'normal', title: d.disk, source: 'outbox', outboxId: 'research', outboxLabel: 'Research', route: 'ops', status: 'rejected', error: d.rejected },
+    { id: 'd3', timestamp: now - 11 * min, level: 'normal', title: d.backup, source: 'outbox', outboxId: 'assistant', outboxLabel: 'Assistant', route: 'ci', status: 'sent', fallback: d.fallback },
+    { id: 'd4', timestamp: now - 16 * min, level: 'urgent', title: d.disk, source: 'outbox', outboxId: 'ops', outboxLabel: 'Ops', status: 'partial', error: d.partial },
+    { id: 'd5', timestamp: now - 24 * min, level: 'normal', title: d.item, source: 'needs-you', botName: 'Assistant', status: 'sent' },
+    { id: 'd6', timestamp: now - 38 * min, level: 'normal', downgradedFrom: 'urgent', title: d.downgradedTitle, source: 'outbox', outboxId: 'research', outboxLabel: 'Research', route: 'ci', chatName: 'CI', status: 'sent' },
+    { id: 'd7', timestamp: now - 52 * min, level: 'normal', title: d.sharedTitle, source: 'outbox', legacyOutbox: true, status: 'sent' },
+    { id: 'd8', timestamp: now - 70 * min, level: 'normal', title: d.testTitle, source: 'panel', status: 'sent' },
+    { id: 'd9', timestamp: now - 90 * min, level: 'normal', title: d.backup, source: 'outbox', outboxId: 'ops', outboxLabel: 'Ops', status: 'deduped', error: d.deduped },
+    { id: 'd10', timestamp: now - 150 * min, level: 'normal', title: d.oldTitle, source: 'outbox', status: 'sent' }
   ])
   await orca.storage.set('feishu.replyHistory', [
-    { id: 'r1', timestamp: now - 2 * min, itemNumber: 12, answer: d.a1, source: 'button', status: 'replied' },
-    { id: 'r2', timestamp: now - 50 * min, itemNumber: 9, answer: d.a2, source: 'quote', status: 'replied' }
+    { id: 'r1', timestamp: now - 4 * min, itemNumber: 15, botName: 'Assistant', answer: d.a3, source: 'button', status: 'failed', error: d.aFail },
+    { id: 'r2', timestamp: now - 12 * min, itemNumber: 12, botName: 'Assistant', answer: d.a1, source: 'button', status: 'replied' },
+    { id: 'r3', timestamp: now - 50 * min, itemNumber: 9, botName: 'Research', answer: d.a2, source: 'quote', status: 'replied' },
+    { id: 'r4', timestamp: now - 180 * min, itemNumber: 7, answer: d.a1, source: 'button', status: 'replied' }
   ])
+  await orca.storage.set('feishu.routes', [
+    { name: 'ci', chatId: 'oc_demo_ci', chatName: 'CI' },
+    { name: 'ops', chatId: 'oc_demo_ops', chatName: 'Ops' },
+    ...(withIssues ? [{ name: 'legacy-chat', chatId: 'oc_demo_gone', chatName: lang === 'zh' ? '旧通知群' : 'Old Alerts' }] : [])
+  ])
+  await orca.storage.set('feishu.outboxes', [
+    {
+      id: 'assistant',
+      label: 'Assistant',
+      dir: '~/.feishu-notify/outboxes/assistant',
+      enabled: true,
+      dmMode: 'all',
+      dmCategories: ['fault'],
+      allowedRoutes: ['ci'],
+      maxLevel: 'phone'
+    },
+    {
+      id: 'research',
+      label: 'Research',
+      dir: '~/.feishu-notify/outboxes/research',
+      enabled: true,
+      dmMode: 'categories',
+      dmCategories: ['fault', 'notice'],
+      allowedRoutes: withIssues ? ['ci', 'removed-route'] : ['ci', 'ops'],
+      maxLevel: 'urgent'
+    },
+    {
+      id: 'helper',
+      label: 'Helper',
+      dir: '~/.feishu-notify/outboxes/helper',
+      enabled: false,
+      dmMode: 'categories',
+      dmCategories: ['fault'],
+      allowedRoutes: [],
+      maxLevel: 'normal'
+    }
+  ])
+  await orca.storage.set('feishu.legacyOutboxDisabled', true)
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
   activateReal(orca)
-  // Demo only: replace the Records content with example entries in the given language.
+  // Demo only: replace Records/routes/outboxes content with example entries.
   orca.panels.handle('demo.seed', async (input) => {
-    const lang = (input as { lang?: string } | undefined)?.lang === 'zh' ? 'zh' : 'en'
-    await seedDemoHistory(orca, lang)
+    const req = (input as { lang?: string; issues?: boolean } | undefined) ?? {}
+    const lang = req.lang === 'zh' ? 'zh' : 'en'
+    await seedDemoHistory(orca, lang, Boolean(req.issues))
+    return { ok: true }
+  })
+  // Demo only: forward UI commands (tab switch, click, theme override) to the temp panel copy.
+  orca.panels.handle('demo.ui', async (input) => {
+    ;(orca.panels.post as unknown as (event: string, payload: unknown) => void)('demo.ui', input ?? {})
     return { ok: true }
   })
 }
