@@ -4,6 +4,8 @@ import {
   isCardClosed,
   markCardClosed,
   parseCardMap,
+  parseHistory,
+  parseReplyHistory,
   recordCardUpdateFailure,
   type TrackedNeedsYouCard
 } from './store'
@@ -143,5 +145,30 @@ describe('store tracked card map', () => {
     assert.equal(r3.list[0].closedReason, 'update_failed')
     assert.equal(r3.list[0].closedAt, 400)
     assert.equal(r3.list[0].updateFailures, undefined)
+  })
+})
+
+describe('store legacy history compatibility', () => {
+  test('reads 0.4.8 delivery and reply records without dropping entries or guessing source', () => {
+    const rawDeliveries = [
+      { id: 'd1', timestamp: 1, level: 'normal', title: '[Assistant · Needs you] #1 Old', source: 'needs-you', status: 'sent' },
+      { id: 'd2', timestamp: 2, level: 'urgent', title: 'Alert', source: 'outbox', status: 'sent' },
+      { id: 'd3', timestamp: 3, level: 'normal', title: 'Scoped', source: 'outbox', outboxId: 'bot-a', outboxLabel: 'Bot A', status: 'sent' },
+      { id: 'd4', timestamp: 4, level: 'normal', title: 'Test', source: 'panel', status: 'sent' }
+    ]
+    const deliveries = parseHistory(rawDeliveries)
+    assert.equal(deliveries.length, 4)
+    assert.equal(deliveries[0].botName, undefined)
+    assert.equal(deliveries[1].legacyOutbox, undefined)
+    assert.equal(deliveries[2].outboxLabel, 'Bot A')
+
+    const rawReplies = [
+      { id: 'r1', timestamp: 1, itemNumber: 5, answer: 'Yes', source: 'button', status: 'replied' },
+      { id: 'r2', timestamp: 2, itemNumber: 6, botName: 'Assistant', answer: 'No', source: 'quote', status: 'failed', error: 'timeout' }
+    ]
+    const replies = parseReplyHistory(rawReplies)
+    assert.equal(replies.length, 2)
+    assert.equal(replies[0].botName, undefined)
+    assert.equal(replies[1].botName, 'Assistant')
   })
 })
