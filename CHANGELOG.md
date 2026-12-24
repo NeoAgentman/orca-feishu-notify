@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-24
+
 ### Changed
 
 - **Four-tab Settings layout.** Reorganized Settings from seven stacked cards into four keyboard-accessible tabs (**General**, **Groups**, **Bot access**, **Connection**). Secondary forms (add group, add bot, legacy shared outbox, app details, outbox & cleanup) collapse by default; Bot access uses a single-open accordion with summary lines; problem tabs show a red dot with screen-reader text (features turned off by choice are not flagged). Remembers the last active tab and preserves open sections, drafts and focus across refreshes. Action feedback appears on the tab where the action ran. Disconnected installs open directly to Connection with App details expanded.
@@ -152,7 +154,8 @@ Initial feature set. It predates this repository's history and was not published
 - The `bin/notify.ts` CLI.
 - Auto-push of Needs you items from an Orca bot.
 
-[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/NeoAgentman/orca-feishu-notify/compare/v0.4.5...v0.4.6
