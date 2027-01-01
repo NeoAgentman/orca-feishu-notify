@@ -289,6 +289,7 @@ export type PluginStateSnapshot = {
   /** Local Orca bots discovered via `orca bot list --json`. */
   availableBots: OrcaBotSummary[]
   needsYouLastError?: string
+  needsYouGroup?: { route: string; chatId: string; paused: boolean }
   replyEnabled: boolean
   ws: WsStatusSnapshot
   qr: QrSessionState
@@ -348,6 +349,10 @@ declare module 'orca' {
     'config.saveManual': { input: ManualConfigInput; output: PluginStateSnapshot }
     'config.clear': { output: PluginStateSnapshot }
     'settings.setNeedsYou': { input: { enabled: boolean }; output: PluginStateSnapshot }
+    'settings.setNeedsYouTarget': {
+      input: { mode: 'direct' } | { mode: 'group'; route: string; chatId: string; confirmed: true }
+      output: PluginStateSnapshot
+    }
     'settings.setSelectedBots': { input: { bots: string[] }; output: PluginStateSnapshot }
     'settings.saveOutbox': { input: OutboxSettingsInput; output: SaveOutboxOutput }
     'bots.refresh': { output: PluginStateSnapshot }

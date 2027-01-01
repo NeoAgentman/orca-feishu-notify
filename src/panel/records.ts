@@ -130,7 +130,7 @@ export function renderReplyHistoryCard(s: PluginStateSnapshot): HTMLElement {
 
 /** Direct chat, a route's group, a direct-chat fallback, or a rejected route. */
 function destinationBadge(item: DeliveryRecord): HTMLElement | null {
-  if (item.source === 'needs-you' || item.status === 'deduped') return null
+  if ((item.source === 'needs-you' && !item.route) || item.status === 'deduped') return null
   if (item.status === 'rejected') {
     return item.route
       ? el('span', { class: 'badge badge-danger dest-badge' }, tx('dest.routeRejected', { route: item.route }))

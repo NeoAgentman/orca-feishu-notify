@@ -34,6 +34,9 @@ export interface SendReminderResult {
    * group (230027). Other buzz failures (quota, network) leave this unset.
    */
   urgentUnreachable?: boolean
+  /** A group card cannot be retried with the same payload. */
+  permanent?: boolean
+  retryAfterMs?: number
 }
 
 /**
@@ -53,6 +56,26 @@ export type ListChatsResult =
 
 /** Feishu's generic "Access denied. One of the following scopes is required" code. */
 const MISSING_SCOPE_CODE = 99991672
+const INVALID_TENANT_TOKEN = new Set([99991663, 99991665])
+const INELIGIBLE_CHAT = new Set([232006, 232010, 232011, 232033])
+
+export class GroupCheckError extends Error {
+  constructor(readonly retryAfterMs: number) {
+    super('Group verification unavailable')
+  }
+}
+
+type HttpResponse = Awaited<ReturnType<FetchLike>> & { headers?: Pick<Headers, 'get'> }
+
+function httpSuccess(resp: HttpResponse): boolean {
+  return resp.ok === true && resp.status >= 200 && resp.status < 300
+}
+
+function retryDelay(resp: HttpResponse): number {
+  const seconds = Number(resp.headers?.get('x-ogw-ratelimit-reset') ?? resp.headers?.get('retry-after'))
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0
+}
+
 /** Stops paging after this many pages even if Feishu keeps returning has_more. */
 const MAX_CHAT_PAGES = 50
 
@@ -203,7 +226,7 @@ export class FeishuClient {
     this.cachedToken = null
   }
 
-  async getTenantAccessToken(creds: FeishuCredentials): Promise<string> {
+  async getTenantAccessToken(creds: FeishuCredentials, signal?: AbortSignal): Promise<string> {
     const cacheKey = `${creds.domain}:${creds.appId}`
     const now = this.nowFn()
     if (
@@ -219,6 +242,7 @@ export class FeishuClient {
       `${baseUrl}/open-apis/auth/v3/tenant_access_token/internal`,
       {
         method: 'POST',
+        ...(signal ? { signal } : {}),
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify({
           app_id: creds.appId,
@@ -226,10 +250,12 @@ export class FeishuClient {
         })
       }
     )
+    if (signal && !httpSuccess(resp)) throw new GroupCheckError(retryDelay(resp))
     const data = await parseJsonResponse(resp, 'tenant_access_token')
     const code = typeof data.code === 'number' ? data.code : -1
     const token = typeof data.tenant_access_token === 'string' ? data.tenant_access_token : ''
-    if (code !== 0 || !token) {
+    if (!httpSuccess(resp) || code !== 0 || !token.trim()) {
+      if (signal) throw new GroupCheckError(retryDelay(resp))
       const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
       throw new Error(this.t()('client.tokenFailed', { code, msg }))
     }
@@ -243,37 +269,79 @@ export class FeishuClient {
     return token
   }
 
+  /** Only a member of a normal internal group receives the full chat metadata. */
+  async groupTenant(creds: FeishuCredentials, chatId: string): Promise<string | null> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.getTenantAccessToken(creds, AbortSignal.timeout(10_000))
+      const resp = await this.fetchFn(
+        `${OPEN_API_BASE_URLS[creds.domain]}/open-apis/im/v1/chats/${encodeURIComponent(chatId)}`,
+        { method: 'GET', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) }
+      )
+      const delay = retryDelay(resp)
+      if (resp.status >= 500 || resp.status === 429) throw new GroupCheckError(delay)
+      const data = resp.status === 401 ? {} : await parseJsonResponse(resp, 'chat')
+      const code = typeof data.code === 'number' ? data.code : -1
+      if (INVALID_TENANT_TOKEN.has(code) || resp.status === 401) {
+        this.clearTokenCache()
+        if (!attempt && !delay) continue
+        throw new GroupCheckError(delay)
+      }
+      if (INELIGIBLE_CHAT.has(code)) return null
+      if (!httpSuccess(resp) || code !== 0) throw new GroupCheckError(delay)
+      const chat = data.data as Record<string, unknown> | undefined
+      if (chat?.external === true || chat?.chat_mode === 'topic' || chat?.chat_mode === 'p2p' ||
+          chat?.chat_status === 'dissolved' || chat?.chat_status === 'dissolved_save') return null
+      if (chat?.chat_mode !== 'group' || chat.external !== false || chat.chat_status !== 'normal' ||
+          typeof chat.tenant_key !== 'string' || !chat.tenant_key.trim()) throw new GroupCheckError(delay)
+      return chat.tenant_key.trim()
+    }
+    throw new GroupCheckError(0)
+  }
+
   async sendCard(
     creds: FeishuCredentials,
-    card: Record<string, unknown>
+    card: Record<string, unknown>,
+    group?: { chatId: string; uuid: string; deadline: number }
   ): Promise<SendReminderResult> {
     let token: string
     try {
-      token = await this.getTenantAccessToken(creds)
+      token = await this.getTenantAccessToken(creds, group ? AbortSignal.timeout(10_000) : undefined)
     } catch (err) {
       return {
         status: 'failed',
+        ...(err instanceof GroupCheckError ? { retryAfterMs: err.retryAfterMs } : {}),
         error: err instanceof Error ? err.message : String(err)
       }
     }
 
     const baseUrl = OPEN_API_BASE_URLS[creds.domain]
     try {
+      const body = JSON.stringify({
+        receive_id: group?.chatId ?? creds.recipientOpenId,
+        ...(group ? { uuid: group.uuid } : {}),
+        msg_type: 'interactive',
+        content: JSON.stringify(card)
+      })
+      const remaining = group ? group.deadline - this.nowFn() : 0
+      if (group && (remaining <= 0 || Buffer.byteLength(body) > MAX_MESSAGE_BYTES)) {
+        return { status: 'failed', permanent: true }
+      }
       const resp = await this.fetchFn(
-        `${baseUrl}/open-apis/im/v1/messages?receive_id_type=open_id`,
+        `${baseUrl}/open-apis/im/v1/messages?receive_id_type=${group ? 'chat_id' : 'open_id'}`,
         {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json; charset=utf-8'
           },
-          body: JSON.stringify({
-            receive_id: creds.recipientOpenId,
-            msg_type: 'interactive',
-            content: JSON.stringify(card)
-          })
+          body,
+          ...(group ? { signal: AbortSignal.timeout(Math.min(15_000, remaining)) } : {})
         }
       )
+      if (group && resp.status === 401) this.clearTokenCache()
+      if (group && (resp.status >= 500 || resp.status === 429 || resp.status === 401)) {
+        return { status: 'failed', retryAfterMs: retryDelay(resp) }
+      }
       const data = await parseJsonResponse(resp, 'send card')
       const code = typeof data.code === 'number' ? data.code : -1
       const inner =
@@ -281,10 +349,13 @@ export class FeishuClient {
           ? (data.data as Record<string, unknown>)
           : undefined
       const id = typeof inner?.message_id === 'string' ? inner.message_id : ''
-      if (code !== 0 || !id) {
+      if (group && INVALID_TENANT_TOKEN.has(code)) this.clearTokenCache()
+      if (!httpSuccess(resp) || code !== 0 || !id.trim() || (group && inner?.chat_id !== group.chatId)) {
         const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
         return {
           status: 'failed',
+          ...(group ? { retryAfterMs: retryDelay(resp) } : {}),
+          ...(group && (code === 230025 || (code === 0 && id && inner?.chat_id !== group.chatId)) ? { permanent: true } : {}),
           error: this.t()('client.sendFailedCode', { code, msg })
         }
       }
@@ -392,13 +463,15 @@ export class FeishuClient {
     creds: FeishuCredentials,
     messageId: string,
     card: Record<string, unknown>
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; error?: string; retryAfterMs?: number }> {
+    const shared = card.schema === '2.0'
     let token: string
     try {
-      token = await this.getTenantAccessToken(creds)
+      token = await this.getTenantAccessToken(creds, shared ? AbortSignal.timeout(10_000) : undefined)
     } catch (err) {
       return {
         ok: false,
+        ...(err instanceof GroupCheckError ? { retryAfterMs: err.retryAfterMs } : {}),
         error: err instanceof Error ? err.message : String(err)
       }
     }
@@ -409,6 +482,7 @@ export class FeishuClient {
         `${baseUrl}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}`,
         {
           method: 'PATCH',
+          ...(shared ? { signal: AbortSignal.timeout(15_000) } : {}),
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json; charset=utf-8'
@@ -418,11 +492,19 @@ export class FeishuClient {
           })
         }
       )
+      if (shared && resp.status === 401) this.clearTokenCache()
+      if (shared && (resp.status === 401 || resp.status === 429 || resp.status >= 500)) {
+        return { ok: false, retryAfterMs: retryDelay(resp) }
+      }
       const data = await parseJsonResponse(resp, 'update card')
       const code = typeof data.code === 'number' ? data.code : -1
-      if (code !== 0) {
+      if (shared && INVALID_TENANT_TOKEN.has(code)) this.clearTokenCache()
+      if (!httpSuccess(resp) || code !== 0) {
         const msg = typeof data.msg === 'string' ? data.msg : `HTTP ${resp.status}`
-        return { ok: false, error: this.t()('client.updateFailedCode', { code, msg }) }
+        return {
+          ok: false, error: this.t()('client.updateFailedCode', { code, msg }),
+          ...(shared ? { retryAfterMs: retryDelay(resp) } : {})
+        }
       }
       return { ok: true }
     } catch (err) {

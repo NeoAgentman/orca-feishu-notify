@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 import { defaultTranslate, type Translate } from '../i18n'
 import type { OrcaBotSummary } from '../shared/protocol'
 
@@ -26,6 +26,7 @@ export interface OrcaBotItem {
   owner?: { botId?: string; name?: string } | null
   chat?: { id?: string; kind?: string; title?: string } | null
   question?: unknown
+  waitingAsk?: unknown
 }
 
 export interface OrcaAskOption {
@@ -46,6 +47,9 @@ export interface OrcaItemDetail {
   pendingAsks: OrcaPendingAsk[]
   /** Raw item events from `orca bot item show`, used to extract owner answers. */
   events?: readonly unknown[]
+  /** Show can report questions still open from an older ask, independently of item.question. */
+  openAsk?: unknown
+  inconsistentPages?: true
   /** Id of the latest status event that moved the item into Needs you (starts a round). */
   needsYouEventId?: string
   /** The bot's latest comment in the current Needs you round, for cards without a question. */
@@ -101,14 +105,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 }
 
-function parseAskEvent(ev: Record<string, unknown>): OrcaPendingAsk | null {
+function parseAskEvent(ev: Record<string, unknown>, index = 0): OrcaPendingAsk | null {
   const id = typeof ev.id === 'string' ? ev.id.trim() : ''
   if (!id || !isRecord(ev.data) || !isRecord(ev.data.ask)) return null
   const ask = ev.data.ask
   const questions = Array.isArray(ask.questions)
     ? ask.questions.filter((q): q is Record<string, unknown> => isRecord(q))
     : []
-  const firstQ = questions[0]
+  const firstQ = questions[index]
   if (!firstQ) return null
 
   const prompt = typeof firstQ.prompt === 'string' ? firstQ.prompt.trim() : ''
@@ -130,10 +134,150 @@ function parseAskEvent(ev: Record<string, unknown>): OrcaPendingAsk | null {
 
   return {
     askEventId: id,
-    context: typeof ask.context === 'string' ? ask.context.trim() : '',
+    context: index === 0 ? (typeof ask.context === 'string' ? ask.context.trim() : '') : '',
     prompt,
     options,
     recommended
+  }
+}
+
+type GroupAnchor = { id: string; at: number }
+type GroupActivity = GroupAnchor & (
+  | { kind: 'enter' | 'leave' | 'move' }
+  | { kind: 'comment'; text: string; actor: unknown }
+  | { kind: 'ask'; asks: OrcaPendingAsk[]; actor: unknown; text: unknown; source: Record<string, unknown> }
+  | { kind: 'owner'; answers?: string }
+)
+
+const OTHER_ACTIVITY = new Set(['made', 'edited', 'linked', 'reassigned', 'snoozed', 'unsnoozed', 'wait_ended'])
+const ITEM_STATUSES = new Set(['planned', 'working', 'in_progress', 'waiting', 'needs_you', 'done', 'canceled'])
+
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim()
+}
+
+/**
+ * The item CLI prints BotItemEvent, including its actor. Only a verified bot comment may
+ * supply group text. null means known unrelated activity, undefined means an unsafe read.
+ */
+function groupActivity(raw: unknown): GroupActivity | null | undefined {
+  if (!isRecord(raw) || !isRecord(raw.data) || !nonBlank(raw.kind)) return
+  const { kind, data, actor, id, at } = raw
+  // Older hosts included recorded choices under decisions. Newer ones can quote the answered text.
+  const reply = 'answers' in data || 'decisions' in data || 'answeredText' in data || 'skipped' in data
+  if (kind !== 'commented' && (reply || 'text' in data || 'ask' in data || 'plain' in data)) return
+  if (kind !== 'made' && 'status' in data) return
+  if (data.cause === 'answer' && (kind !== 'status' || !isLeavingNeedsYou(raw))) return
+  // Reassignments also have from/to, but they name assignees rather than statuses.
+  if (kind !== 'status' && ('from' in data || 'to' in data) &&
+      (kind !== 'reassigned' || !isRecord(data.to) || ('from' in data && !isRecord(data.from)))) return
+  if (OTHER_ACTIVITY.has(kind)) return null
+
+  if (!nonBlank(id) || typeof at !== 'number' || !Number.isFinite(at) || at <= 0 || !isRecord(actor)) return
+  if (actor.kind === 'bot') {
+    if (!nonBlank(actor.botId) || !nonBlank(actor.chatId)) return
+  } else if (actor.kind !== 'owner' && !(actor.kind === 'orca' && nonBlank(actor.why))) return
+
+  if (kind === 'status') {
+    if (!nonBlank(data.from) || !nonBlank(data.to) || !ITEM_STATUSES.has(normalizeItemStatus(data.from)) ||
+        !ITEM_STATUSES.has(normalizeItemStatus(data.to))) return
+    if (isNeedsYouStatus(data.to)) return { id, at, kind: 'enter' }
+    return { id, at, kind: isNeedsYouStatus(data.from) ? 'leave' : 'move' }
+  }
+  if (kind !== 'commented' || ('text' in data && typeof data.text !== 'string')) return
+  if (actor.kind === 'owner') {
+    if ('ask' in data || ('plain' in data && typeof data.plain !== 'boolean')) return
+    if (reply) {
+      if (!nonBlank(data.answers) || data.plain === true) return
+      return { id, at, kind: 'owner', answers: data.answers }
+    }
+    // An explicitly plain owner comment leaves a structured ask open.
+    return data.plain === true ? null : { id, at, kind: 'owner' }
+  }
+  if (reply || 'plain' in data) return
+  if (actor.kind === 'orca') return 'ask' in data ? undefined : null
+  if (!('ask' in data)) {
+    if (typeof data.text !== 'string') return
+    return { id, at, kind: 'comment', text: data.text, actor }
+  }
+
+  if (!isRecord(data.ask) || ('context' in data.ask && typeof data.ask.context !== 'string')) return
+  const questions = data.ask.questions
+  if (!Array.isArray(questions) || !questions.length) return
+  const asks: OrcaPendingAsk[] = []
+  for (const [index, q] of questions.entries()) {
+    const ask = parseAskEvent(raw, index)
+    if (!isRecord(q) || !ask?.prompt || !Array.isArray(q.options) || ask.options.length !== q.options.length ||
+        q.options.some(o => !isRecord(o) || ('detail' in o && typeof o.detail !== 'string')) ||
+        ('recommended' in q && ask.recommended === null) || ('multi' in q && typeof q.multi !== 'boolean')) return
+    asks.push(ask)
+  }
+  return { id, at, kind: 'ask', asks, actor, text: data.text, source: data.ask }
+}
+
+/** Show only emits openAsk for an ask other than the current question. Never replay it on re-entry. */
+function matchesCurrentQuestion(
+  detail: OrcaItemDetail,
+  selected: Extract<GroupActivity, { kind: 'comment' | 'ask' }> | undefined
+): boolean {
+  const { question, waitingAsk } = detail.item
+  if (detail.openAsk !== undefined) return false
+  if (waitingAsk !== undefined && (selected?.kind !== 'ask' || waitingAsk !== selected.id)) return false
+  // Older hosts omit waitingAsk and the optional fields of the question view.
+  if (question === undefined) return true
+  if (question === null || typeof question === 'string') return selected?.kind !== 'ask'
+  if (!isRecord(question) || !selected || question.eventId !== selected.id || question.partiallyAnswered ||
+      question.text !== selected.text) return false
+  if (question.asked !== undefined &&
+      !isDeepStrictEqual(question.asked, { actor: selected.actor, at: selected.at })) return false
+  if (question.ask !== undefined &&
+      (selected.kind !== 'ask' || !isDeepStrictEqual(question.ask, selected.source))) return false
+  if (question.decisions !== undefined) {
+    const decisions = selected.kind === 'ask' ? selected.asks.map((ask, index) => ({
+      question: ask.prompt,
+      replies: ask.options.map((option, i) => ({ ...option, recommended: ask.recommended === i })),
+      ...(Array.isArray(selected.source.questions) && selected.source.questions[index].multi ? { multi: true } : {})
+    })) : []
+    if (!isDeepStrictEqual(question.decisions, decisions)) return false
+  }
+  return true
+}
+
+/** An incompatible or answered question closes the card (null). An incomplete read waits (undefined). */
+export function groupRound(detail: OrcaItemDetail) {
+  const { title, description } = detail.item
+  if (detail.inconsistentPages || !nonBlank(title) || (description != null && typeof description !== 'string')) return
+  const events = detail.events ?? []
+  let entry: GroupAnchor | undefined
+  let ask: Extract<GroupActivity, { kind: 'ask' }> | undefined
+  let comment: Extract<GroupActivity, { kind: 'comment' }> | undefined
+  let ownerAfterAsk = false
+  let ownerAfterEntry = false
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = groupActivity(events[i])
+    if (event === undefined) return
+    if (!event) continue
+    if (event.kind === 'leave' || event.kind === 'move') {
+      // The latest status must agree with the item. Only a departure ends the previous round.
+      if (!entry) return
+      if (event.kind === 'leave') break
+    }
+    if (event.kind === 'enter') entry ??= event
+    if (event.kind === 'ask') ask ??= event
+    if (event.kind === 'comment') comment ??= event
+    if (event.kind === 'owner') {
+      if (!ask) ownerAfterAsk = true
+      if (!entry) ownerAfterEntry = true
+      if (event.answers && (event.answers === ask?.id || event.answers === entry?.id)) return
+    }
+  }
+  const anchor = ask ?? entry
+  if (!anchor) return
+  if ((ask ? ownerAfterAsk : ownerAfterEntry) || !matchesCurrentQuestion(detail, ask ?? comment)) return null
+  // A set normally writes the comment before the status, but a reopen writes it after.
+  return {
+    id: anchor.id, at: anchor.at, entryId: entry?.id, asks: ask?.asks ?? [],
+    commentId: ask ? undefined : comment?.id, comment: ask ? undefined : comment?.text
   }
 }
 
@@ -390,7 +534,7 @@ export async function fetchItemDetail(
   const parsed = JSON.parse(stdout) as {
     ok?: boolean
     error?: { message?: string; code?: string }
-    result?: { item?: unknown; events?: unknown }
+    result?: { item?: unknown; events?: unknown; nextCursor?: string; openAsk?: unknown }
   }
   if (!parsed.ok) {
     if (isItemNotFoundCode(parsed.error?.code)) return null
@@ -399,10 +543,39 @@ export async function fetchItemDetail(
   if (!isRecord(parsed.result) || !isRecord(parsed.result.item)) return null
   const item = parsed.result.item as unknown as OrcaBotItem
   const events = parsed.result.events
+  const { openAsk } = parsed.result
+  let inconsistentPages = false
+  // A stale first page must never authorize a reply to a question replaced on a later page.
+  let cursor = parsed.result.nextCursor
+  const seen = new Set<string>()
+  while (cursor) {
+    if (seen.has(cursor) || !Array.isArray(events)) throw new Error('Invalid item event cursor')
+    seen.add(cursor)
+    const more = await execOrca(['bot', 'item', 'show', String(itemNumber), '--after', cursor, '--json'])
+    const page = JSON.parse(more) as typeof parsed
+    const result = page.result
+    if (!page.ok || !isRecord(result?.item) || result.item.uid !== item.uid ||
+        result.item.version !== parsed.result.item.version || !Array.isArray(result.events)) {
+      throw new Error('Item changed while reading events')
+    }
+    // These fields describe the whole item on every page. Keep the legacy DM reader independent.
+    if (!result.events.length || !isDeepStrictEqual(openAsk, result.openAsk)) inconsistentPages = true
+    // Show paginates by event ID. A repeated or earlier event cannot belong to this page.
+    const after = /^e\d+$/.test(cursor) ? Number(cursor.slice(1)) : undefined
+    if (after !== undefined && result.events.some(e => isRecord(e) && typeof e.id === 'string' &&
+        /^e\d+$/.test(e.id) && Number(e.id.slice(1)) <= after)) inconsistentPages = true
+    for (const key of ['number', 'owner', 'status', 'title', 'description', 'lastEventId', 'question', 'waitingAsk']) {
+      if (!isDeepStrictEqual(parsed.result.item[key], result.item[key])) inconsistentPages = true
+    }
+    events.push(...result.events)
+    cursor = result.nextCursor
+  }
   const needsYouEventId = findNeedsYouEventId(events)
   const needsYouComment = extractNeedsYouComment(events)
   return {
     item,
+    ...(openAsk !== undefined ? { openAsk } : {}),
+    ...(inconsistentPages ? { inconsistentPages: true } : {}),
     pendingAsks: extractPendingAsks(events),
     ...(Array.isArray(events) ? { events } : {}),
     ...(needsYouEventId ? { needsYouEventId } : {}),
@@ -458,7 +631,7 @@ export function buildItemAnswerMailBody(
  * `--chat` instead fails with `session_caller_not_live` when it is closed.
  */
 export async function sendItemAnswerToOrca(
-  params: ItemAnswerMailParams & { botName: string },
+  params: ItemAnswerMailParams & { botName: string; requireReceipt?: boolean },
   execOrca: ExecOrcaFn = defaultExecOrca,
   t: Translate = defaultTranslate
 ): Promise<void> {
@@ -485,7 +658,7 @@ export async function sendItemAnswerToOrca(
       '--json'
     ])
     const parsed = JSON.parse(stdout) as { ok?: boolean; error?: { message?: string; code?: string } }
-    if (parsed.ok === false) {
+    if (parsed.ok === false || (params.requireReceipt && parsed.ok !== true)) {
       throw new Error(parsed.error?.message || parsed.error?.code || 'orca orchestration send failed')
     }
   } finally {

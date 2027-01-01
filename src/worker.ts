@@ -125,6 +125,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca,
     nowFn,
     t: () => t,
+    lang: () => lang,
     log,
     isDisposed: () => disposed,
     readSettings: async () => normalizeSettings(await orca.settings.get()),
@@ -301,7 +302,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     log,
     // The setup verifier sees events first; it only consumes clicks on its own verification card.
     onEvent: async (envelope) =>
-      (await onboarding.verifier.handleEvent(envelope)) ?? replyHandler.handleEvent(envelope),
+      (await onboarding.verifier.handleEvent(envelope)) ??
+      (await poller.groups.handle(envelope)) ?? replyHandler.handleEvent(envelope),
     onStatusChange: () => {
       void ctx.broadcast()
     }
@@ -335,6 +337,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (!disposed) orca.panels.post('qr.changed', qrState)
     },
     onSuccess: async (result) => {
+      await poller.groups.target.pause()
       await orca.secrets.set(SECRET_KEYS.appId, result.appId)
       await orca.secrets.set(SECRET_KEYS.appSecret, result.appSecret)
       const existing = parseStoredConfig(await orca.storage.get(STORAGE_KEYS.config))
@@ -362,6 +365,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.storage.get(STORAGE_KEYS.outboxes),
         orca.storage.get(STORAGE_KEYS.legacyOutboxDisabled)
       ])
+    const { group } = await poller.groups.target.read(credInfo.creds)
+    const problem = group?.paused ? t('group.paused') : poller.lastError ?? await poller.groups.problem()
     return {
       version: PLUGIN_VERSION,
       configured: Boolean(credInfo.creds),
@@ -378,7 +383,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       needsYouEnabled: settings.needsYouEnabled,
       selectedBots,
       availableBots: [...availableBots],
-      ...(poller.lastError ? { needsYouLastError: poller.lastError } : {}),
+      ...(group ? { needsYouGroup: { route: group.route, chatId: group.chatId, paused: group.paused } } : {}),
+      ...(problem ? { needsYouLastError: problem } : {}),
       replyEnabled: settings.replyEnabled,
       ws: wsClient.getStatus(),
       qr: qrManager.getState(),

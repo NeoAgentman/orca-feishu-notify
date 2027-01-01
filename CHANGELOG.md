@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Needs you in one confirmed internal group.** Watched bots can share new rounds with an existing group route. Only the configured owner can answer using buttons or a card form. Multiple questions require one answer each before submission. Group delivery and replies require a verified current round. Answer partial or carried-over questions in Orca. Direct messages remain the default.
+
 ## [0.4.9] - 2026-12-24
 
 ### Changed

@@ -14,10 +14,14 @@ export const STORAGE_KEYS = {
   replyHistory: 'feishu.replyHistory',
   cardMap: 'feishu.cardMap',
   selectedBots: 'feishu.selectedBots',
+  selectedBotSince: 'feishu.selectedBotSince',
   dedupe: 'feishu.dedupe',
   /** Separate 24-hour dedupe namespace for per-sender outboxes (cannot collide with legacy keys). */
   outboxDedupe: 'feishu.outboxDedupe',
   routes: 'feishu.routes',
+  needsYouTarget: 'feishu.needsYouTarget',
+  groupCards: 'feishu.needsYouGroupCards',
+  groupCheckRetry: 'feishu.needsYouGroupCheckRetry',
   outboxes: 'feishu.outboxes',
   legacyOutboxDisabled: 'feishu.legacyOutboxDisabled',
   /** Fingerprints of the skill files installed per bot (onboarding/skill-install.ts). */

@@ -86,6 +86,9 @@ export function registerPanelHandlers(s: WorkerServices): void {
     const existingSecret = (await orca.secrets.get(SECRET_KEYS.appSecret)) ?? ''
     if (!appSecretInput && !existingSecret) throw new Error(t('worker.secretRequired'))
 
+    const previous = await ctx.readCredentials()
+    if (appId !== previous.appId || recipientOpenId !== previous.recipientOpenId ||
+        asDomain(input?.domain) !== previous.domain) await s.poller.groups.target.pause()
     await orca.secrets.set(SECRET_KEYS.appId, appId)
     if (appSecretInput) await orca.secrets.set(SECRET_KEYS.appSecret, appSecretInput)
     await orca.storage.set(STORAGE_KEYS.config, { domain: asDomain(input?.domain), recipientOpenId })
@@ -97,6 +100,7 @@ export function registerPanelHandlers(s: WorkerServices): void {
   handle('config.clear', async () => {
     s.qrManager.cancel()
     s.stopWs()
+    await s.poller.groups.target.pause()
     await orca.secrets.delete(SECRET_KEYS.appId)
     await orca.secrets.delete(SECRET_KEYS.appSecret)
     await orca.storage.set(STORAGE_KEYS.config, { domain: 'feishu', recipientOpenId: '' })
@@ -115,8 +119,14 @@ export function registerPanelHandlers(s: WorkerServices): void {
     return ctx.broadcast()
   })
 
+  handle('settings.setNeedsYouTarget', async (input) => {
+    await s.poller.groups.target.save(input)
+    s.poller.lastError = undefined
+    return ctx.broadcast()
+  })
+
   handle('settings.setSelectedBots', async (input) => {
-    await orca.storage.set(STORAGE_KEYS.selectedBots, normalizeBotList(input?.bots))
+    await s.poller.groups.selectBots(normalizeBotList(input?.bots))
     return ctx.broadcast()
   })
 
@@ -181,6 +191,7 @@ export function registerPanelHandlers(s: WorkerServices): void {
       throw new Error(t('routes.err.tooMany', { n: MAX_ROUTES }))
     }
     const chatName = trimmed(input?.chatName).slice(0, 200)
+    await s.poller.groups.target.pause(name, chatId)
     await orca.storage.set(STORAGE_KEYS.routes, upsertRoute(routes, { name, chatId, chatName }))
     await s.publishRoutes()
     return ctx.broadcast()
@@ -188,6 +199,7 @@ export function registerPanelHandlers(s: WorkerServices): void {
 
   handle('routes.delete', async (input) => {
     const routes = parseRoutes(await orca.storage.get(STORAGE_KEYS.routes))
+    await s.poller.groups.target.pause(normalizeRouteName(input?.name))
     await orca.storage.set(STORAGE_KEYS.routes, removeRoute(routes, trimmed(input?.name)))
     await s.publishRoutes()
     return ctx.broadcast()
