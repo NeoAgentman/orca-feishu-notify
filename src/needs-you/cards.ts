@@ -6,6 +6,8 @@ import { CARD_ACTION_KIND, normalizeItemStatus, type OrcaBotItem, type OrcaPendi
 
 /** Longest bot comment shown on a card; Orca keeps the full text. */
 const MAX_COMMENT_CHARS = 1500
+export const GROUP_ACTION = 'feishu_notify_group_answer'
+export const GROUP_CONFIG = { enable_forward: false, update_multi: true }
 
 /**
  * One card per open question; without a question, one card per move into Needs you
@@ -31,26 +33,34 @@ export function buildNeedsYouDedupeKey(
   return `needs-you:${botKey}:${itemPart}:${hash}`
 }
 
-/**
- * Builds a Feishu interactive card for a Needs-you item with one button group per unanswered ask.
- * Security: button `value` carries ONLY { kind, itemNumber, askEventId, optionIndex } — never answer text.
- */
 /** Card / record title for a Needs-you item; only the fixed prefix is translated. */
 export function needsYouTitle(botName: string, item: OrcaBotItem, t: Translate = defaultTranslate): string {
   const num = typeof item.number === 'number' ? `#${item.number} ` : ''
   return t('card.title', { bot: botName, num, title: item.title })
 }
 
+export function groupField(index: number, count: number): string {
+  return count > 1 ? `answer${index + 1}` : 'answer'
+}
+
+/** Both card formats carry identifiers and indices only in their button values. */
 export function buildNeedsYouCard(
   botName: string,
   item: OrcaBotItem,
   pendingAsks: readonly OrcaPendingAsk[],
   t: Translate = defaultTranslate,
   /** The bot's comment for this Needs you, shown when there is no open question. */
-  comment?: string
+  comment?: string,
+  groupCardId?: string
 ): Record<string, unknown> {
   const title = needsYouTitle(botName, item, t)
   const elements: Record<string, unknown>[] = []
+  const multiple = groupCardId && pendingAsks.length > 1
+  const input = (index: number) => ({
+    tag: 'input', name: groupField(index, pendingAsks.length), required: true, input_type: 'multiline_text',
+    placeholder: { tag: 'plain_text', content: t('group.input') }
+  })
+  if (multiple) elements.push({ tag: 'markdown', content: t('group.multiple') })
 
   if (pendingAsks.length > 0) {
     for (let aIdx = 0; aIdx < pendingAsks.length; aIdx++) {
@@ -77,7 +87,26 @@ export function buildNeedsYouCard(
         content: lines.join('\n\n') || t('card.waitingConfirm')
       })
 
+      if (multiple) {
+        elements.push(input(aIdx))
+        continue
+      }
       if (ask.options.length > 0 && typeof item.number === 'number') {
+        if (groupCardId) {
+          ask.options.forEach((opt, optionIndex) => {
+            const star = optionIndex === ask.recommended
+            elements.push({
+              tag: 'button',
+              text: { tag: 'plain_text', content: star ? `★ ${opt.label}` : opt.label },
+              type: star ? 'primary' : 'default',
+              behaviors: [{
+                type: 'callback',
+                value: { kind: GROUP_ACTION, groupCardId, question: aIdx, optionIndex }
+              }]
+            })
+          })
+          continue
+        }
         elements.push({
           tag: 'action',
           actions: ask.options.map((opt, optionIndex) => ({
@@ -101,7 +130,7 @@ export function buildNeedsYouCard(
   } else {
     const trimmedComment = comment?.trim() ?? ''
     const fallbackText = trimmedComment
-      ? trimmedComment.length > MAX_COMMENT_CHARS
+      ? !groupCardId && trimmedComment.length > MAX_COMMENT_CHARS
         ? `${trimmedComment.slice(0, MAX_COMMENT_CHARS - 1)}…`
         : trimmedComment
       : typeof item.question === 'string' && item.question.trim()
@@ -110,6 +139,28 @@ export function buildNeedsYouCard(
           ? item.description.trim()
           : t('card.waitingInput')
     elements.push({ tag: 'markdown', content: fallbackText })
+  }
+
+  if (groupCardId) {
+    const fields = multiple ? elements.splice(0) : [input(0)]
+    elements.push({
+      tag: 'form',
+      name: 'reply',
+      elements: [
+        ...fields,
+        {
+          tag: 'button', name: 'submit', type: 'primary', form_action_type: 'submit',
+          text: { tag: 'plain_text', content: t('group.submit') },
+          behaviors: [{ type: 'callback', value: { kind: GROUP_ACTION, groupCardId, form: true } }]
+        }
+      ]
+    })
+    return {
+      schema: '2.0',
+      config: GROUP_CONFIG,
+      header: { template: 'blue', title: { tag: 'plain_text', content: title } },
+      body: { elements }
+    }
   }
 
   elements.push({

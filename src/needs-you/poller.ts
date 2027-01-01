@@ -33,11 +33,14 @@ import {
   extractOwnerAnswer,
   fetchItemDetail,
   fetchNeedsYouItems,
+  groupRound,
   isNeedsYouStatus,
   type ExecOrcaFn,
   type OrcaItemDetail
 } from './orca-cli'
 import { unknownPresence, type Presence, type PresenceProbe } from './presence'
+import { NeedsYouGroups } from './group-cards'
+import { roundTime } from './target'
 
 /** Tracked cards older than 30 days stop being checked and are closed without updating Feishu. */
 export const TRACKED_CARD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
@@ -132,6 +135,7 @@ function evaluateTrackedCard(
 }
 
 export class NeedsYouPoller {
+  readonly groups: NeedsYouGroups
   private polling: Promise<void> | null = null
   private timer: ReturnType<typeof setInterval> | null = null
   /** Last poll error, shown in the panel until the next successful poll. */
@@ -148,7 +152,9 @@ export class NeedsYouPoller {
     private readonly execOrca: ExecOrcaFn,
     private readonly readSelectedBots: () => Promise<string[]>,
     private readonly presence: PresenceProbe = unknownPresence
-  ) {}
+  ) {
+    this.groups = new NeedsYouGroups(ctx, feishu, deliveries, execOrca, readSelectedBots)
+  }
 
   /** (Re)starts the periodic poll; `intervalSeconds <= 0` only stops it. */
   restartTimer(intervalSeconds: number): void {
@@ -216,6 +222,7 @@ export class NeedsYouPoller {
       const seenKeys = new Set<string>()
       let allBotsListed = true
 
+      const previousError = this.lastError
       this.lastError = undefined
       const itemDetailCache = new Map<number, ItemShowResult>()
       const sentThisPoll = new Set<string>()
@@ -259,15 +266,34 @@ export class NeedsYouPoller {
             const shown = await loadItemDetail(listItem.number)
             if (shown.status === 'ok') detail = shown.detail
           }
+          const target = await this.groups.target.read(creds)
+          const round = target.group && detail ? groupRound(detail) : undefined
+          if (target.group) {
+            if (target.group.paused) continue
+            if (!detail || typeof listItem.number !== 'number' || !Number.isSafeInteger(listItem.number) || !listItem.uid.trim() ||
+                detail.item.uid !== listItem.uid || detail.item.number !== listItem.number) {
+              this.lastError = ctx.t()('group.missingIdentity')
+              continue
+            }
+            if (!round) this.lastError = ctx.t()('group.checkOrca', { n: listItem.number })
+            if (!round || !await this.groups.target.allows(botName, round.at, target.since)) continue
+          } else if (target.since) {
+            if (!detail || !roundTime(detail)) {
+              this.lastError = ctx.t()('group.missingRound')
+              continue
+            }
+            if (roundTime(detail) <= target.since || !isNeedsYouStatus(detail.item.status)) continue
+          }
           const item = detail?.item ?? listItem
-          const pendingAsks = detail?.pendingAsks ?? []
-          const dedupeKey = buildNeedsYouDedupeKey(botName, item, pendingAsks, detail?.needsYouEventId)
+          const pendingAsks = round?.asks ?? detail?.pendingAsks ?? []
+          const dedupeKey = buildNeedsYouDedupeKey(botName, item, pendingAsks, round ? round.entryId : detail?.needsYouEventId)
 
           const dedupeMap = parseDedupeMap(await ctx.orca.storage.get(STORAGE_KEYS.dedupe))
           if (isDeduped(dedupeMap, dedupeKey, ctx.nowFn())) continue
           seenKeys.add(dedupeKey)
 
-          if (holdEnabled) {
+          const hold = async () => {
+            if (!holdEnabled) return false
             const seenAt = ctx.nowFn()
             const firstSeen = this.heldSince.get(dedupeKey) ?? seenAt
             if (seenAt - firstSeen < holdMaxMs && (await readPresence()).status === 'present') {
@@ -275,10 +301,28 @@ export class NeedsYouPoller {
                 this.heldSince.set(dedupeKey, firstSeen)
                 ctx.log(`[needs-you] Holding card for ${botName} #${item.number ?? '?'}: owner is active`)
               }
-              continue
+              return true
             }
+            return false
           }
 
+          if (target.group && detail && typeof detail.item.number === 'number') {
+            const number = detail.item.number
+            try {
+              await this.groups.deliver(target.group, creds, detail, botName, hold, async () => {
+                itemDetailCache.delete(number)
+                const fresh = await loadItemDetail(number)
+                if (fresh.status !== 'ok') return null
+                this.heldSince.delete(dedupeKey)
+                return fresh.detail
+              })
+            } catch (err) {
+              this.lastError = errorMessage(err)
+              await ctx.broadcast()
+            }
+            continue
+          }
+          if (await hold()) continue
           const t = ctx.t()
           const card = buildNeedsYouCard(botName, item, pendingAsks, t, detail?.needsYouComment)
           const result = await this.feishu.sendCard(creds, card)
@@ -334,7 +378,12 @@ export class NeedsYouPoller {
       }
 
       if (!ctx.isDisposed()) {
+        await this.groups.reconcile(async number => {
+          const result = await loadItemDetail(number)
+          return result.status === 'ok' ? result.detail : result.status === 'not_found' ? null : undefined
+        })
         await this.reconcileTrackedCards(creds, loadItemDetail, sentThisPoll)
+        if (this.lastError !== previousError) await ctx.broadcast()
       }
     } catch (err) {
       this.lastError = errorMessage(err)

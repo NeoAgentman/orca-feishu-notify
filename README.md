@@ -13,7 +13,7 @@ Get important reminders from [Orca](https://github.com/stablyai/orca) on Feishu 
 ## Features
 
 - **Three reminder levels**: a plain card, an in-app urgent buzz, or a phone-call buzz for real emergencies.
-- **Needs you on Feishu.** New Needs you items from the Orca bots you pick arrive as cards. Answer with a tap on an option button or by quoting the card with your own text; the answer is written back to Orca and the card turns into "✅ Replied".
+- **Needs you on Feishu.** Get cards from watched bots by direct message or in one confirmed internal group. Only the configured owner can reply.
 - **Outbox folder.** Scripts and agents send a reminder by writing a small JSON file. Delivery is almost immediate, with 24-hour de-duplication, and archives are cleaned up automatically.
 - **Routes to group chats.** Name a Feishu group once (for example `steam`) and send to it with `--to steam`. Without `--to`, reminders come to you directly.
 - **CLI** (`bin/notify.ts`) and an **agent skill** that teaches Orca bots when and how to remind you.
@@ -165,7 +165,7 @@ The setup guide has an optional **Groups** step that walks through the same step
 
 - **Fallback.** If the route does not exist, or the group cannot be reached (for example the bot was removed), the reminder comes to your direct chat with a note naming the route and the reason, and Records shows it as a fallback.
 - **Urgent and phone.** The buzz always goes only to you, on the group message. Feishu can buzz you there only if you are in the group and the group lets the bot buzz (group settings: everyone may send urgent messages, or the bot is an admin). Otherwise the plugin sends you a direct copy that carries the buzz.
-- **Needs you cards are never sent to groups.**
+- **Needs you** uses its own destination under **Settings → General**. Adding a route alone keeps cards in direct chat.
 - Group ids are kept only in the plugin's local storage, and logs name the route, never the group id.
 
 ### Per-sender outboxes & permissions
@@ -183,13 +183,21 @@ Note that `category` is declared by the sender to prevent accidental sends, not 
 
 ### Needs you
 
-With **Auto-push Needs you** on, the plugin checks the selected bots every 30 seconds by default and sends a card each time an item enters Needs you or the bot asks a new question. As in Orca, only the bot's latest open question is shown, as a row of option buttons with the recommended option highlighted. A Needs you with only a comment shows that comment and no buttons. To answer in your own words, **quote the card** in Feishu and type your reply.
+With **Auto-push Needs you** on, the plugin checks watched bots every 30 seconds by default. New installs and upgrades use direct chat. Tap a choice or quote the direct message card to answer in your own words.
 
-Before an answer is written back, the plugin checks that it came from your `open_id`, that the bot is still selected, and that the question is still open. It then mails the answer to the bot, in the chat that owns the item (or the bot's Home Chat if that chat was closed), with instructions on how to record the reply and move the item out of Needs you, and updates the card in place. If the answer cannot be written back, the toast says why; you can still answer in Orca. When you handle a Needs you item in Orca instead, its Feishu card updates automatically on the next check.
+To share new rounds, add a route under **Settings → Groups**. Under **General → Needs you destination**, select that route, verify the group name and ID, and confirm. **Everyone in the group can see the title, context, questions and choices.** Only a normal internal group is eligible. The plugin checks group information with the existing `im:chat:readonly` permission. Switching destinations, confirming again or adding a watched bot affects only later rounds. Re-selecting a bot skips rounds that started while it was unselected. Removing a route, pointing it elsewhere or changing the account pauses sharing until you confirm again. Check General and Records for errors. Group cards never fall back to direct chat.
+
+Only the configured owner can answer. For a single question, tap a choice or enter text. For several questions, fill in every field and submit once. Each field accepts up to 1,000 characters, including multiple choices for that question. If the current question or displayed comment has changed, check Orca before answering. Group cards disable forwarding, never display submitted text and use `card.action.trigger` without reading group messages.
+
+The plugin checks the current item and mails the answer to its bot via Orca CLI in the owning chat or the bot's Home Chat if that chat closed. **Forwarded** confirms the handoff only. The question can change between the check and the bot processing the mail. If delivery to Orca is uncertain, check the item before answering again. The plugin does not resend that answer. Card updates retry independently up to five attempts per status. Unconfirmed group sends use the same message UUID for at most three attempts within one hour of the first attempt. Retries wait at least 30 then 60 seconds, respect rate limits and skip the activity hold. Temporary group verification failures prevent sending until verification succeeds.
+
+Group cards use only bot comments with a known source. If the plugin cannot verify the round or who wrote a comment, it waits for a complete activity history before sending a card or forwarding an answer. If a previous question is still open, a set is partly answered or the question and activity history disagree, answer in Orca. If verification takes longer than about 2.3 seconds when you submit, check the item in Orca.
+
+The plugin reads the first page of Needs you items per bot (50 by default in Orca 1.4.328) and follows all activity pages for each item it checks. It tracks up to 200 direct cards and 200 group cards. It skips group delivery if the round is already 14 days old when first found. Group tracking and updates end 14 days after the first send attempt.
 
 **Hold while you are at the computer** (macOS, on by default): when a new Needs you item arrives while the screen is unlocked and you used the keyboard or mouse in the last 5 minutes, the card is not sent yet (switching to another app still holds it). It is sent once you step away (idle for 5 minutes or screen locked), or after 10 minutes if the item is still waiting. Items you handle in Orca meanwhile are never sent. If Orca stops the plugin's background worker while a card is held, the card is sent right before it stops. Both times can be changed in Orca's plugin settings. The check uses the built-in `ioreg` command and needs no extra permission; on Windows and Linux cards are sent at once as before.
 
-> **Only quoted replies count.** A plain message to the bot that does not quote a Needs you card is dropped silently: there is no reply and it is not forwarded anywhere. The bot is not a chat assistant.
+> **Quote the card for direct chat text replies.** A plain message to the bot that does not quote a Needs you card is dropped silently: there is no reply and it is not forwarded anywhere. The bot is not a chat assistant.
 
 ### Agent skill for Orca bots
 
@@ -217,7 +225,7 @@ These settings are in Orca's plugin settings and also in the panel:
 | Hold while you are at the computer | `needsYouHoldWhenActive` | `true` | macOS only. Hold new Needs you cards while the screen is unlocked and you are active |
 | Away after idle | `needsYouActiveIdleMinutes` | `5` | 1–60 minutes without keyboard or mouse input |
 | Longest hold | `needsYouHoldMaxMinutes` | `10` | 1–240 minutes, then the card is sent anyway |
-| Reply to Needs you from Feishu | `replyEnabled` | `true` | Keep the long connection open to receive button clicks and quoted replies |
+| Reply to Needs you from Feishu | `replyEnabled` | `true` | Keep the long connection open for choices, submitted forms and quoted direct replies |
 | Language | `language` | `auto` | `auto`, `zh` or `en`. Auto follows Orca's UI language, or the system language before the panel first opens |
 | Legacy bot name | `needsYouBotName` | — | Old single-bot setting, migrated to the bot list automatically. Leave it empty |
 
@@ -242,9 +250,9 @@ Apps created by QR code get all of these filled in. For an app set up by hand, o
 | `im:message.urgent` | In-app urgent buzz | Cannot be checked without buzzing you; confirm by hand |
 | `im:message.urgent:sms` | SMS urgent buzz | Cannot be checked; confirm by hand |
 | `im:message.urgent:phone` | Phone-call urgent buzz | Cannot be checked; confirm by hand |
-| `im:chat:readonly` | Listing the bot's groups for routes | Detected by reading the group list |
+| `im:chat:readonly` | Listing routes and checking the selected internal group | Detected by reading the group list |
 | Event `im.message.receive_v1` | Quoted replies | Detected when you send the bot a message |
-| Callback `card.action.trigger` | Answer buttons on cards | Detected when you tap **Verify** on the verification card |
+| Callback `card.action.trigger` | Answer buttons and group forms | Detected when you tap **Verify** on the verification card |
 
 Events and the callback must use **Receive events through persistent connection**.
 
@@ -265,7 +273,7 @@ flowchart LR
 ```
 
 - **Sending.** The worker watches the outbox folder with a non-recursive file watch and sends new files almost immediately. A periodic scan is a fallback that also restarts the watch if it stopped. Each file is sent once, then moved to `sent/` or `failed/`.
-- **Needs you.** The worker polls the selected bots through the `orca` CLI and sends one card per new item. It remembers up to 200 cards so it can update them later.
+- **Needs you.** The worker polls the selected bots through the `orca` CLI and sends one card per new item. It tracks up to 200 direct cards and 200 group cards separately. Group tracking includes the confirmed destination, round and delivery state. The worker stores reply text locally while queued and removes it when claiming the handoff.
 - **Replies.** The worker keeps a Feishu WebSocket long connection (no public URL or server needed) and receives `card.action.trigger` callbacks and `im.message.receive_v1` events through it. It reconnects with exponential backoff, up to 60 seconds between attempts.
 - **Background start.** Orca runs a plugin's worker only when it is needed (a command, an event it subscribed to, or a panel request) and stops it after it has been idle. Feishu Notify subscribes to agent status events (`agent.status.changed`), so any agent starting, finishing or waiting starts the worker in the background, and you do not need to open the panel. The events are only a wake-up signal; the plugin ignores their content. When Orca stops the worker, it finishes the reminder it is sending, then closes the file watch and the long connection; on the next start it sends whatever waited in the outbox meanwhile, without sending anything twice.
 - **Start-up.** The worker refreshes the CLI copy in `~/.feishu-notify/bin/` and updates installed agent skills that nobody edited (see [Agent skill for Orca bots](#agent-skill-for-orca-bots)).
@@ -275,7 +283,7 @@ flowchart LR
 - The App ID and App Secret are stored **only in Orca's encrypted secret storage**. The panel never shows the App Secret.
 - **Only your `open_id`** can answer. Clicks and messages from anyone else are ignored. Button payloads carry identifiers only, never answer text.
 - **Message bodies are not logged.** Logs record reminder titles, bot names, outbox ids and labels, route names, outbox file names, the folders it copies the CLI into, the skill files it updates, level downgrades, and delivery status, never message bodies, reply text or secrets.
-- Local plugin storage keeps the last 20 deliveries (titles and status) and the last 10 replies, including the answer text you sent. Nothing is sent anywhere except the Feishu or Lark Open Platform. There is no telemetry.
+- Local plugin storage keeps the last 20 deliveries (titles and status) and the last 10 direct replies, including the answer text you sent. Nothing is sent anywhere except the Feishu or Lark Open Platform. There is no telemetry.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
@@ -298,8 +306,8 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 - **Orca must be running** to send reminders and to receive answers. Reminders written while Orca is closed are sent later; button clicks made while it is closed are lost.
 - **Background start needs agent activity.** Right after Orca starts, or after Orca stopped the idle worker, the worker runs again only on the next agent status change or when you open the panel. Until then reminders wait in the outbox (they are sent on start) and Feishu button clicks or quoted replies are not received. Needs you items come from agents, so an agent changing status starts the worker before they appear.
-- **Plain messages are ignored.** Only answers to Needs you cards (buttons or quoted replies) are accepted. Anything else is dropped silently.
-- **One recipient**: the owner who created or configured the app. Routes post to groups, but buzzes and Needs you cards only ever go to the owner.
+- **Plain messages are ignored.** Only answers to Needs you cards (buttons, submitted forms or quoted direct replies) are accepted. Anything else is dropped silently.
+- **One owner.** Buzzes and reply authorization stay with the configured owner, including when a group can see the card.
 - **Urgent permissions cannot be detected automatically.** Checking them would mean sending a real buzz, so you confirm them by hand in the guide.
 - **One-click skill install** relies on Orca's bot home layout (`~/.orca/bots/<bot>/bot.json`). If a bot's home cannot be found, the guide shows manual steps instead.
 - The panel shows the last 20 deliveries and the last 10 replies.

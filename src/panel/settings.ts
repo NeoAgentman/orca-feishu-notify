@@ -25,6 +25,57 @@ let appInfoUserToggled = false
 let outboxSettingsOpen = false
 let outboxFeedback: Feedback | null = null
 
+// Keep the confirmation tied to the actual chat even across live panel refreshes.
+let pendingGroup: { route: string; chatId: string } | null = null
+
+function renderNeedsYouTarget(s: PluginStateSnapshot): HTMLElement {
+  const current = s.needsYouGroup
+  const field = el('div', { class: 'field' })
+  const select = el('select', { id: 'needs-target', 'data-focus': 'general:target' })
+  select.append(el('option', { value: '' }, tx('group.direct')))
+  if (current?.paused) select.append(el('option', { value: '!' }, tx('group.invalid', { route: current.route })))
+  for (const route of s.routes) {
+    select.append(el('option', { value: route.name }, `${route.chatName || tx('routes.unnamedGroup')} · ${route.name}`))
+  }
+  const pending = s.routes.find(r => r.name === pendingGroup?.route && r.chatId === pendingGroup.chatId)
+  if (!pending) pendingGroup = null
+  select.value = pending?.name ?? (current?.paused ? '!' : current?.route ?? '')
+  select.disabled = P.busy
+  select.addEventListener('change', () => {
+    const route = s.routes.find(r => r.name === select.value)
+    pendingGroup = route ? { route: route.name, chatId: route.chatId } : null
+    if (!select.value && current) {
+      void runAction(async () => {
+        setState(await orca.plugin.request('settings.setNeedsYouTarget', { mode: 'direct' }))
+      })
+    } else requestRender()
+  })
+  field.append(el('label', { for: 'needs-target' }, tx('group.target')), select,
+    el('span', { class: 'muted' }, tx('group.hint')))
+  if (pending) {
+    const confirm = el('button', { type: 'button', class: 'primary' }, tx('group.confirm'))
+    const cancel = el('button', { type: 'button' }, tx('group.cancel'))
+    confirm.disabled = cancel.disabled = P.busy
+    confirm.addEventListener('click', () => {
+      void runAction(async () => {
+        const next = await orca.plugin.request('settings.setNeedsYouTarget', {
+          mode: 'group', route: pending.name, chatId: pending.chatId, confirmed: true
+        })
+        pendingGroup = null
+        setState(next)
+      })
+    })
+    cancel.addEventListener('click', () => {
+      pendingGroup = null
+      requestRender()
+    })
+    field.append(el('div', { class: 'banner warning' }, tx('group.warning', {
+      group: pending.chatName || pending.name, id: pending.chatId
+    })), el('div', { class: 'row' }, confirm, cancel))
+  }
+  return field
+}
+
 export function renderGeneralTab(s: PluginStateSnapshot): HTMLElement {
   const wrap = el('div', { class: 'settings-tabpanel' })
 
@@ -50,6 +101,8 @@ export function renderGeneralTab(s: PluginStateSnapshot): HTMLElement {
       needsYouCb
     )
   )
+
+  wrap.append(renderNeedsYouTarget(s))
 
   const replyCb = el('input', {
     id: 'setting-reply-enabled',
